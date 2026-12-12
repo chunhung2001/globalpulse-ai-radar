@@ -1,0 +1,52 @@
+name: GlobalPulse AI 24H News Radar
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: news-radar-run
+  cancel-in-progress: false
+
+jobs:
+  fetch-analyze-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Fetch news, analyze and push to LINE
+        env:
+          LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
+          LINE_TARGET_ID: ${{ secrets.LINE_TARGET_ID }}
+          AI_API_KEY: ${{ secrets.AI_API_KEY }}
+          AI_PROVIDER: ${{ vars.AI_PROVIDER || '' }}
+          AI_MODEL: ${{ vars.AI_MODEL || '' }}
+          COUNTRIES: ${{ vars.COUNTRIES || 'US,TW,JP,EU,KR,HK' }}
+          LINE_MIN_PROBABILITY: ${{ vars.LINE_MIN_PROBABILITY || '75' }}
+          LINE_DIRECTION_FILTER: ${{ vars.LINE_DIRECTION_FILTER || 'all' }}
+          LINE_SECTORS: ${{ vars.LINE_SECTORS || '' }}
+          MAX_PUSH_PER_RUN: ${{ vars.MAX_PUSH_PER_RUN || '2' }}
+          CUSTOM_KEYWORDS: ${{ vars.CUSTOM_KEYWORDS || '' }}
+        run: python cloud_worker.py
+
+      - name: Save pushed news state
+        run: |
+          git config user.name "GlobalPulse AI Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add state/pushed_ids.json
+          git diff --cached --quiet || git commit -m "chore: update pushed news state [skip ci]"
+          git push
