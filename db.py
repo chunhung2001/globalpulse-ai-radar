@@ -41,6 +41,50 @@ TRACKED_SECTORS: List[str] = [
     "原物料與貴金屬",
 ]
 
+# 各產業連動之代表性美股 / ETF 與台股標的
+SECTOR_TICKERS: Dict[str, Dict[str, List[str]]] = {
+    "半導體與晶片": {
+        "US": ["NVDA", "TSM", "AMD", "SOXX"],
+        "TW": ["2330 台積電", "2454 聯發科", "00891"],
+    },
+    "AI與雲端運算": {
+        "US": ["MSFT", "GOOGL", "AMZN", "QQQ"],
+        "TW": ["2382 廣達", "3231 緯創", "00757"],
+    },
+    "能源與石油": {
+        "US": ["XOM", "CVX", "XLE"],
+        "TW": ["6505 台塑化", "1519 華城", "00715L"],
+    },
+    "金融與銀行": {
+        "US": ["JPM", "GS", "XLF"],
+        "TW": ["2881 富邦金", "2882 國泰金", "0055"],
+    },
+    "電動車與汽車": {
+        "US": ["TSLA", "TM", "DRIV"],
+        "TW": ["2317 鴻海", "2308 台達電", "00895"],
+    },
+    "航運與物流": {
+        "US": ["ZIM", "FDX", "UPS"],
+        "TW": ["2603 長榮", "2609 陽明", "2618 長榮航"],
+    },
+    "生技與醫療": {
+        "US": ["LLY", "NVO", "XLV"],
+        "TW": ["6446 藥華藥", "6472 保瑞", "00678"],
+    },
+    "消費與零售": {
+        "US": ["AAPL", "WMT", "XLY"],
+        "TW": ["2912 統一超", "1216 統一", "9910 豐泰"],
+    },
+    "軍工與航太": {
+        "US": ["LMT", "RTX", "ITA"],
+        "TW": ["2634 漢翔", "8033 雷虎", "00965"],
+    },
+    "原物料與貴金屬": {
+        "US": ["GLD", "FCX", "XLB"],
+        "TW": ["2002 中鋼", "1605 華新", "00635U"],
+    },
+}
+
 DEFAULT_SETTINGS: Dict[str, Any] = {
     "countries": ["US", "TW", "JP", "EU", "KR", "HK"],
     "auto_refresh_enabled": True,
@@ -60,6 +104,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "line_sectors": [],  # 空陣列表示全部產業
     "line_use_flex": True,
     "dashboard_url": "http://127.0.0.1:8765/",
+    "watchlist_keywords": "台積電, 輝達, Nvidia, TSMC, 特斯拉, Tesla, 聯準會, Fed",
 }
 
 
@@ -320,6 +365,10 @@ def _row_to_news(row: sqlite3.Row) -> Dict[str, Any]:
         d["impacts"] = json.loads(d.pop("impacts_json") or "[]")
     except json.JSONDecodeError:
         d["impacts"] = []
+    # 補齊每個受影響產業的代表美股/台股標的
+    for imp in d["impacts"]:
+        if not imp.get("tickers"):
+            imp["tickers"] = SECTOR_TICKERS.get(imp.get("sector", ""), {"US": [], "TW": []})
     d["line_pushed"] = bool(d.get("line_pushed"))
     country_meta = SUPPORTED_COUNTRIES.get(d["country"], {"name": d["country"], "flag": "🌐"})
     d["country_name"] = country_meta["name"]
@@ -476,6 +525,7 @@ def get_dashboard_summary() -> Dict[str, Any]:
                 "news_count": st["news_count"],
                 "up_count": st["up_count"],
                 "down_count": st["down_count"],
+                "tickers": SECTOR_TICKERS.get(sec, {"US": [], "TW": []}),
             }
         )
 

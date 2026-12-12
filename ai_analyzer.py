@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Tuple
 
 import requests
 
-from db import SUPPORTED_COUNTRIES, TRACKED_SECTORS
+from db import SECTOR_TICKERS, SUPPORTED_COUNTRIES, TRACKED_SECTORS
 
 # 多語系產業關鍵字庫（中 / 英 / 日 / 韓）
 SECTOR_KEYWORDS: Dict[str, List[str]] = {
@@ -158,6 +158,42 @@ def _term_in_text(term: str, text: str) -> bool:
     return term in text
 
 
+def match_watchlist(item: Dict[str, Any], watchlist_str: str) -> List[str]:
+    """檢查新聞是否命中使用者設定的自選股 / VIP 關鍵字清單。"""
+    if not watchlist_str:
+        return []
+    tokens = [t.strip() for t in re.split(r"[,，、;\n]+", watchlist_str) if t.strip()]
+    if not tokens:
+        return []
+    haystack = " ".join(
+        [
+            str(item.get("title") or ""),
+            str(item.get("title_zh") or ""),
+            str(item.get("summary") or ""),
+            str(item.get("ai_summary_zh") or ""),
+        ]
+    ).lower()
+    hits: List[str] = []
+    for tok in tokens:
+        if _term_in_text(tok.lower(), haystack):
+            hits.append(tok)
+    return hits
+
+
+def _attach_tickers(impacts: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """為每個產業影響項目補齊美股與台股代表性標的／ETF。"""
+    for imp in impacts:
+        base = SECTOR_TICKERS.get(imp.get("sector", ""), {"US": [], "TW": []})
+        existing = imp.get("tickers")
+        if isinstance(existing, dict):
+            us = list(dict.fromkeys((existing.get("US") or []) + base["US"]))[:4]
+            tw = list(dict.fromkeys((existing.get("TW") or []) + base["TW"]))[:3]
+            imp["tickers"] = {"US": us, "TW": tw}
+        else:
+            imp["tickers"] = {"US": list(base["US"]), "TW": list(base["TW"])}
+    return impacts
+
+
 def analyze_local(item: Dict[str, Any]) -> Dict[str, Any]:
     """內建多語系量化分析引擎（零 API Key 即可運作）。"""
     title = item.get("title") or ""
@@ -267,6 +303,7 @@ def analyze_local(item: Dict[str, Any]) -> Dict[str, Any]:
         )
 
     impacts.sort(key=lambda x: x["probability"], reverse=True)
+    _attach_tickers(impacts)
     top = impacts[0]
     overall = top["direction"] if top["probability"] >= 56 else "neutral"
     country_name = SUPPORTED_COUNTRIES.get(item.get("country", ""), {}).get("name", "國際")
@@ -310,7 +347,11 @@ def _build_llm_prompt(item: Dict[str, Any]) -> str:
       "direction": "up 或 down",
       "probability": 78,
       "impact_level": "高 或 中 或 低",
-      "reason": "簡明繁體中文說明為何該產業看漲或看跌（35字以內）"
+      "reason": "簡明繁體中文說明為何該產業看漲或看跌（35字以內）",
+      "tickers": {{
+        "US": ["代表美股或ETF代號，如 NVDA", "SOXX"],
+        "TW": ["代表台股或ETF，如 2330 台積電"]
+      }}
     }}
   ]
 }}"""
@@ -349,6 +390,7 @@ def _normalize_llm_result(data: Dict[str, Any], item: Dict[str, Any], engine_nam
                 "probability": prob,
                 "impact_level": level,
                 "reason": reason,
+                "tickers": imp.get("tickers") if isinstance(imp.get("tickers"), dict) else None,
             }
         )
 
@@ -356,6 +398,7 @@ def _normalize_llm_result(data: Dict[str, Any], item: Dict[str, Any], engine_nam
         return analyze_local(item)
 
     impacts.sort(key=lambda x: x["probability"], reverse=True)
+    _attach_tickers(impacts)
     overall = str(data.get("overall_sentiment") or impacts[0]["direction"]).lower().strip()
     if overall not in ("up", "down", "neutral"):
         overall = impacts[0]["direction"]
