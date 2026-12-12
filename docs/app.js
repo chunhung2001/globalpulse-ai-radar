@@ -1,0 +1,887 @@
+/* ============================================================
+   GlobalPulse AI — 前端即時互動邏輯（支援本機動態伺服器 & 雲端靜態手機版）
+   ============================================================ */
+
+const state = {
+  staticMode: false,
+  staticData: null,
+  country: "ALL",
+  sentiment: "ALL",
+  minProb: 0,
+  vipOnly: false,
+  sector: "ALL",
+  query: "",
+  countriesMeta: {},
+  trackedSectors: [],
+  settings: null,
+  status: null,
+  searchTimer: null,
+};
+
+// ---------------- 工具函式 ----------------
+
+async function apiFetch(url, options = {}) {
+  const res = await fetch(url, {
+    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    ...options,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.message || `請求失敗 (${res.status})`);
+  }
+  return data;
+}
+
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function formatRelativeTime(isoStr) {
+  if (!isoStr) return "剛剛";
+  const dt = new Date(isoStr);
+  if (Number.isNaN(dt.getTime())) return "";
+  const diffSec = Math.floor((Date.now() - dt.getTime()) / 1000);
+  if (diffSec < 60) return "剛剛";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin} 分鐘前`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr} 小時前`;
+  return dt.toLocaleString("zh-TW", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+function showToast(message, type = "info") {
+  const container = document.getElementById("toastContainer");
+  const el = document.createElement("div");
+  el.className = `toast toast-${type}`;
+  el.textContent = message;
+  container.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = "0";
+    el.style.transform = "translateX(16px)";
+    el.style.transition = "all 0.25s ease";
+    setTimeout(() => el.remove(), 260);
+  }, 3800);
+}
+
+function renderTickerChips(tickers) {
+  if (!tickers) return "";
+  const us = (tickers.US || []).slice(0, 3);
+  const tw = (tickers.TW || []).slice(0, 3);
+  if (!us.length && !tw.length) return "";
+  const chips = [
+    ...us.map((t) => `<span class="ticker-chip">🇺🇸 ${escapeHtml(t)}</span>`),
+    ...tw.map((t) => `<span class="ticker-chip tw">🇹🇼 ${escapeHtml(t)}</span>`),
+  ];
+  return `<div class="ticker-row">${chips.join("")}</div>`;
+}
+
+// ---------------- 雲端靜態模式初始化（GitHub Pages） ----------------
+
+async function tryLoadStaticData() {
+  const res = await fetch(`./data.json?t=${Date.now()}`);
+  if (!res.ok) throw new Error("無法載入雲端戰情資料");
+  state.staticData = await res.json();
+  state.staticMode = true;
+
+  // 隱藏僅限本機伺服器的操作按鈕
+  document.querySelectorAll(".local-only").forEach((el) => el.classList.add("hidden"));
+
+  const meta = state.staticData.meta || {};
+  document.getElementById("liveStatusText").textContent = "☁️ 雲端 24H 自動同步";
+  document.getElementById("aiStatusLabel").textContent =
+    meta.ai_provider === "gemini" ? `Gemini (${meta.ai_model || "2.5-flash"})` : "雲端量化引擎";
+  document.getElementById("lineDot").classList.add("online");
+  document.getElementById("lineStatusLabel").textContent = "24H 雲端 LINE 推播中";
+  document.getElementById("countdownText").textContent = "每15分";
+  document.getElementById("kpiLastUpdated").textContent = meta.generated_at
+    ? `雲端更新：${formatRelativeTime(meta.generated_at)}`
+    : "雲端同步完成";
+  document.getElementById("kpiLineHint").textContent = "GitHub Actions 24H 自動推播運作中";
+
+  applyDashboardData(state.staticData.dashboard || {});
+  renderNewsList(filterStaticNews());
+}
+
+function filterStaticNews() {
+  const all = state.staticData?.news || [];
+  const q = state.query.toLowerCase();
+  return all.filter((it) => {
+    if (state.country !== "ALL" && it.country !== state.country) return false;
+    if (state.sentiment !== "ALL" && it.overall_sentiment !== state.sentiment) return false;
+    if (state.minProb > 0 && Number(it.max_probability || 0) < state.minProb) return false;
+    if (state.vipOnly && !(it.watchlist_hits && it.watchlist_hits.length > 0)) return false;
+    if (state.sector !== "ALL" && !(it.impacts || []).some((imp) => imp.sector === state.sector)) return false;
+    if (q) {
+      const text = [
+        it.title,
+        it.title_zh,
+        it.ai_summary_zh,
+        it.source,
+        ...(it.impacts || []).map((i) => i.sector),
+        ...(it.watchlist_hits || []),
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!text.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+// ---------------- 狀態與儀表板渲染 ----------------
+
+async function loadStatus() {
+  if (state.staticMode) return;
+  try {
+    const st = await apiFetch("/api/status");
+    state.status = st;
+
+    const livePill = document.getElementById("liveStatusPill");
+    const liveText = document.getElementById("liveStatusText");
+    if (st.is_refreshing) {
+      livePill.classList.add("syncing");
+      liveText.textContent = "正在同步全球新聞...";
+    } else {
+      livePill.classList.remove("syncing");
+      liveText.textContent = st.auto_refresh_enabled ? "即時監控中" : "已暫停自動排程";
+    }
+
+    const aiLabel = document.getElementById("aiStatusLabel");
+    if (st.ai_provider === "gemini" && st.ai_api_key_configured) {
+      aiLabel.textContent = `Gemini (${st.ai_model || "2.5-flash"})`;
+    } else if (st.ai_provider === "openai" && st.ai_api_key_configured) {
+      aiLabel.textContent = `OpenAI (${st.ai_model || "gpt-4o-mini"})`;
+    } else {
+      aiLabel.textContent = "內建量化引擎";
+    }
+
+    const lineDot = document.getElementById("lineDot");
+    const lineLabel = document.getElementById("lineStatusLabel");
+    if (st.line_enabled && st.line_configured) {
+      lineDot.classList.add("online");
+      lineLabel.textContent = "LINE 自動推播中";
+      document.getElementById("kpiLineHint").textContent = "已連線，符合門檻自動推播";
+    } else if (st.line_configured) {
+      lineDot.classList.remove("online");
+      lineLabel.textContent = "LINE 已綁定（未開啟自動）";
+      document.getElementById("kpiLineHint").textContent = "已綁定 Token，可手動或開啟自動推播";
+    } else {
+      lineDot.classList.remove("online");
+      lineLabel.textContent = "LINE 未設定";
+      document.getElementById("kpiLineHint").textContent = "點擊設定 LINE 自動推播 →";
+    }
+
+    const banner = document.getElementById("errorBanner");
+    if (st.last_errors && st.last_errors.length > 0 && st.last_fetch_count === 0) {
+      banner.classList.remove("hidden");
+      banner.textContent = `⚠️ 部分新聞來源暫時無法連線（${st.last_errors[0]}）。請確認本機網路連線正常後再按「立即抓新聞」。`;
+    } else {
+      banner.classList.add("hidden");
+    }
+
+    document.getElementById("kpiLastUpdated").textContent = st.last_refresh_at
+      ? `上次更新：${formatRelativeTime(st.last_refresh_at)}`
+      : "正在進行初次同步...";
+
+    renderDetectedLineIds(st.detected_line_ids || []);
+  } catch (err) {
+    console.error("loadStatus error:", err);
+  }
+}
+
+function updateCountdownTick() {
+  if (state.staticMode) return;
+  const el = document.getElementById("countdownText");
+  const st = state.status;
+  if (!st || !st.auto_refresh_enabled || !st.next_refresh_at) {
+    el.textContent = "手動";
+    return;
+  }
+  const remain = Math.max(0, Math.floor((new Date(st.next_refresh_at).getTime() - Date.now()) / 1000));
+  const m = String(Math.floor(remain / 60)).padStart(2, "0");
+  const s = String(remain % 60).padStart(2, "0");
+  el.textContent = `${m}:${s}`;
+}
+
+function applyDashboardData(data) {
+  state.countriesMeta = data.countries || {};
+  state.trackedSectors = data.tracked_sectors || [];
+
+  const total = data.total_news || 0;
+  const bull = data.bullish_news || 0;
+  const bear = data.bearish_news || 0;
+  document.getElementById("kpiTotalNews").textContent = total;
+  document.getElementById("kpiBullNews").textContent = bull;
+  document.getElementById("kpiBearNews").textContent = bear;
+  document.getElementById("kpiLinePushed").textContent = data.pushed_count || 0;
+  document.getElementById("kpiBullRatio").textContent = total ? `占比 ${Math.round((bull / total) * 100)}%` : "占比 0%";
+  document.getElementById("kpiBearRatio").textContent = total ? `占比 ${Math.round((bear / total) * 100)}%` : "占比 0%";
+
+  renderCountryPills();
+  renderSectorRadar(data.sector_radar || []);
+}
+
+async function loadDashboard() {
+  if (state.staticMode) {
+    applyDashboardData(state.staticData?.dashboard || {});
+    return;
+  }
+  const data = await apiFetch("/api/dashboard");
+  applyDashboardData(data);
+}
+
+function renderCountryPills() {
+  const wrap = document.getElementById("countryPills");
+  const entries = [["ALL", { flag: "🌍", name: "全部國家" }], ...Object.entries(state.countriesMeta)];
+  wrap.innerHTML = entries
+    .map(
+      ([code, meta]) => `
+      <button class="pill ${state.country === code ? "active" : ""}" data-country="${escapeHtml(code)}">
+        ${meta.flag} ${escapeHtml(meta.name)}
+      </button>
+    `
+    )
+    .join("");
+
+  wrap.querySelectorAll(".pill").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.country = btn.dataset.country;
+      renderCountryPills();
+      loadNews();
+    });
+  });
+}
+
+function renderSectorRadar(radar) {
+  const grid = document.getElementById("sectorGrid");
+  const clearBtn = document.getElementById("btnClearSector");
+  clearBtn.classList.toggle("hidden", state.sector === "ALL");
+
+  grid.innerHTML = radar
+    .map((item) => {
+      const isActive = state.sector === item.sector;
+      const dirClass = item.direction === "up" ? "dir-up" : item.direction === "down" ? "dir-down" : "dir-neutral";
+      const dirText = item.direction === "up" ? "📈 看漲" : item.direction === "down" ? "📉 看跌" : "⚖️ 震盪";
+      const numColor = item.direction === "up" ? "text-up" : item.direction === "down" ? "text-down" : "";
+      const probLabel = item.news_count > 0 ? `${item.dominant_probability}%` : "--";
+      const tk = item.tickers || {};
+      const miniTickers = [...(tk.US || []).slice(0, 2), ...(tk.TW || []).slice(0, 1)].join(" · ");
+
+      return `
+        <div class="sector-card ${isActive ? "active" : ""}" data-sector="${escapeHtml(item.sector)}">
+          <div class="sector-top">
+            <div class="sector-name">${escapeHtml(item.sector)}</div>
+            <span class="dir-badge ${dirClass}">${dirText}</span>
+          </div>
+          <div class="sector-prob-row">
+            <div class="sector-prob-num mono ${numColor}">${probLabel}</div>
+            <div class="sector-news-cnt">${item.news_count} 則相關</div>
+          </div>
+          <div class="dual-bar" title="看漲 ${item.up_probability}% / 看跌 ${item.down_probability}%">
+            <div class="dual-bar-up" style="width: ${item.up_probability}%"></div>
+            <div class="dual-bar-down" style="width: ${item.down_probability}%"></div>
+          </div>
+          <div class="sector-sub-row mono">
+            <span class="text-up">多 ${item.up_count}</span>
+            <span class="text-down">空 ${item.down_count}</span>
+          </div>
+          ${miniTickers ? `<div class="sector-tickers-mini" title="${escapeHtml(miniTickers)}">📌 ${escapeHtml(miniTickers)}</div>` : ""}
+        </div>
+      `;
+    })
+    .join("");
+
+  grid.querySelectorAll(".sector-card").forEach((card) => {
+    card.addEventListener("click", () => {
+      const clicked = card.dataset.sector;
+      state.sector = state.sector === clicked ? "ALL" : clicked;
+      renderSectorRadar(radar);
+      loadNews();
+    });
+  });
+}
+
+// ---------------- 新聞清單渲染 ----------------
+
+async function loadNews() {
+  if (state.staticMode) {
+    renderNewsList(filterStaticNews());
+    return;
+  }
+  const params = new URLSearchParams({
+    country: state.country,
+    sentiment: state.sentiment,
+    sector: state.sector,
+    min_prob: String(state.minProb),
+    vip: state.vipOnly ? "1" : "0",
+    q: state.query,
+    limit: "80",
+  });
+  const data = await apiFetch(`/api/news?${params.toString()}`);
+  renderNewsList(data.items || []);
+}
+
+function renderNewsList(items) {
+  document.getElementById("feedCountBadge").textContent = `${items.length} 則`;
+  const parts = [];
+  if (state.country !== "ALL") parts.push(`國家：${state.countriesMeta[state.country]?.name || state.country}`);
+  if (state.sector !== "ALL") parts.push(`產業：${state.sector}`);
+  if (state.vipOnly) parts.push("⭐ 僅看 VIP 自選股");
+  if (state.sentiment === "up") parts.push("方向：看漲");
+  if (state.sentiment === "down") parts.push("方向：看跌");
+  if (state.minProb > 0) parts.push(`機率 ≥ ${state.minProb}%`);
+  if (state.query) parts.push(`搜尋：「${state.query}」`);
+  document.getElementById("activeFilterSummary").textContent =
+    parts.length > 0 ? `目前篩選條件｜${parts.join(" · ")}` : "顯示全部國家與產業的最新即時新聞";
+
+  const grid = document.getElementById("newsGrid");
+  if (items.length === 0) {
+    grid.innerHTML = `
+      <div class="empty-state">
+        <h4>目前沒有符合條件的新聞</h4>
+        <p>您可以放寬篩選條件，或等待下一輪即時新聞同步。</p>
+      </div>
+    `;
+    return;
+  }
+
+  grid.innerHTML = items.map(renderNewsCard).join("");
+  if (!state.staticMode) {
+    bindNewsCardEvents();
+  }
+}
+
+function renderNewsCard(item) {
+  const titleDisplay = item.title_zh || item.title;
+  const showOrig = item.title_zh && item.title_zh !== item.title;
+  const engineLabel = item.ai_engine === "local" ? "⚡ 量化引擎" : `✨ ${item.ai_engine || "AI"}`;
+  const vipHits = item.watchlist_hits || [];
+  const isVip = vipHits.length > 0;
+
+  const impactsHtml = (item.impacts || [])
+    .map((imp) => {
+      const isUp = imp.direction === "up";
+      const cls = isUp ? "up" : "down";
+      const badge = isUp ? `📈 看漲 ${imp.probability}%` : `📉 看跌 ${imp.probability}%`;
+      const colorCls = isUp ? "text-up" : "text-down";
+      return `
+        <div class="impact-item">
+          <div class="impact-top">
+            <div class="impact-sector">
+              <span>${escapeHtml(imp.sector)}</span>
+              <span class="muted" style="font-size:0.72rem;font-weight:400;">影響：${escapeHtml(imp.impact_level || "中")}</span>
+            </div>
+            <div class="impact-prob mono ${colorCls}">${badge}</div>
+          </div>
+          <div class="prob-bar-track">
+            <div class="prob-bar-fill ${cls}" style="width: ${Math.min(100, Math.max(10, imp.probability || 50))}%"></div>
+          </div>
+          <div class="impact-reason">${escapeHtml(imp.reason || "")}</div>
+          ${renderTickerChips(imp.tickers)}
+        </div>
+      `;
+    })
+    .join("");
+
+  const localActionButtons = state.staticMode
+    ? ""
+    : `
+      <div class="news-actions">
+        <button class="btn btn-ghost btn-sm btn-reanalyze" data-id="${escapeHtml(item.id)}">✨ AI 重新分析</button>
+        <button class="btn btn-ghost btn-sm btn-push-line" data-id="${escapeHtml(item.id)}">💬 推播到 LINE</button>
+      </div>
+    `;
+
+  return `
+    <article class="news-card ${isVip ? "vip-card" : ""}" data-id="${escapeHtml(item.id)}">
+      <div class="news-meta">
+        <div class="news-meta-left">
+          <span class="country-tag">${item.country_flag || "🌐"} ${escapeHtml(item.country_name || item.country)}</span>
+          <span>${escapeHtml(item.source || "國際媒體")}</span>
+          <span>· ${formatRelativeTime(item.published_at)}</span>
+        </div>
+        <div class="news-meta-left">
+          ${isVip ? `<span class="vip-badge">⭐ VIP：${escapeHtml(vipHits.slice(0, 2).join(" / "))}</span>` : ""}
+          <span class="engine-tag">${escapeHtml(engineLabel)}</span>
+          ${item.line_pushed ? '<span class="pushed-tag">✓ 已推播 LINE</span>' : ""}
+        </div>
+      </div>
+
+      <div>
+        <h3 class="news-title">
+          <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener">${escapeHtml(titleDisplay)}</a>
+        </h3>
+        ${showOrig ? `<div class="news-original-title">${escapeHtml(item.title)}</div>` : ""}
+      </div>
+
+      ${item.ai_summary_zh ? `<div class="ai-summary-box">${escapeHtml(item.ai_summary_zh)}</div>` : ""}
+
+      <div class="impacts-list">${impactsHtml}</div>
+
+      <div class="news-footer">
+        ${localActionButtons}
+        <a class="btn btn-ghost btn-sm" href="${escapeHtml(item.url)}" target="_blank" rel="noopener">閱讀原文 ↗</a>
+      </div>
+    </article>
+  `;
+}
+
+function bindNewsCardEvents() {
+  document.querySelectorAll(".btn-reanalyze").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.id;
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "分析中...";
+      try {
+        await apiFetch(`/api/news/${encodeURIComponent(id)}/analyze`, {
+          method: "POST",
+          body: JSON.stringify({ force_llm: true }),
+        });
+        showToast("已完成 AI 重新分析！", "success");
+        await Promise.all([loadDashboard(), loadNews()]);
+      } catch (err) {
+        showToast(err.message, "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    });
+  });
+
+  document.querySelectorAll(".btn-push-line").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.id;
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "發送中...";
+      try {
+        await apiFetch(`/api/news/${encodeURIComponent(id)}/push-line`, { method: "POST" });
+        showToast("已成功推播至您的 LINE！", "success");
+        await Promise.all([loadDashboard(), loadNews()]);
+      } catch (err) {
+        showToast(err.message, "error");
+        if (err.message.includes("Token") || err.message.includes("ID")) {
+          openSettingsModal("line");
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    });
+  });
+}
+
+// ---------------- 立即抓取與發送晨報 ----------------
+
+async function triggerManualRefresh() {
+  const btn = document.getElementById("btnRefreshNow");
+  const spinner = document.getElementById("refreshSpinner");
+  btn.disabled = true;
+  spinner.classList.add("spin");
+  try {
+    const res = await apiFetch("/api/news/refresh", { method: "POST" });
+    if (res.skipped) {
+      showToast(res.message, "info");
+    } else {
+      const extra = res.line_pushed > 0 ? `，自動推播 ${res.line_pushed} 則至 LINE` : "";
+      showToast(`同步完成：抓取 ${res.fetched_count} 則（新增 ${res.new_count} 則${extra}）`, "success");
+    }
+    await Promise.all([loadStatus(), loadDashboard(), loadNews()]);
+  } catch (err) {
+    showToast(`同步失敗：${err.message}`, "error");
+  } finally {
+    btn.disabled = false;
+    spinner.classList.remove("spin");
+  }
+}
+
+async function triggerDailyBriefing(btnEl) {
+  const orig = btnEl.textContent;
+  btnEl.disabled = true;
+  btnEl.textContent = "發送晨報中...";
+  try {
+    await apiFetch("/api/line/briefing", { method: "POST", body: JSON.stringify({}) });
+    showToast("☀️ AI 戰情總覽晨報已發送至您的 LINE！", "success");
+    loadLineLogs();
+  } catch (err) {
+    showToast(`發送失敗：${err.message}`, "error");
+  } finally {
+    btnEl.disabled = false;
+    btnEl.textContent = orig;
+  }
+}
+
+// ---------------- 設定中心 Modal ----------------
+
+async function openSettingsModal(defaultTab = "line") {
+  if (state.staticMode) {
+    showToast("目前為手機雲端展示版；如需修改參數請至 GitHub 儲存庫設定或開啟本機端。", "info");
+    return;
+  }
+  const modal = document.getElementById("settingsModal");
+  modal.classList.remove("hidden");
+  switchSettingsTab(defaultTab);
+
+  try {
+    const data = await apiFetch("/api/settings");
+    state.settings = data.settings;
+    state.countriesMeta = data.countries || state.countriesMeta;
+    state.trackedSectors = data.tracked_sectors || state.trackedSectors;
+    populateSettingsForm(data.settings);
+    loadLineLogs();
+  } catch (err) {
+    showToast(`讀取設定失敗：${err.message}`, "error");
+  }
+}
+
+function closeSettingsModal() {
+  document.getElementById("settingsModal").classList.add("hidden");
+}
+
+function switchSettingsTab(tabName) {
+  document.querySelectorAll(".tab-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === tabName);
+  });
+  document.querySelectorAll(".tab-pane").forEach((p) => {
+    p.classList.toggle("active", p.id === `tab-${tabName}`);
+  });
+}
+
+function populateSettingsForm(cfg) {
+  document.getElementById("cfgLineEnabled").checked = Boolean(cfg.line_enabled);
+  document.getElementById("cfgLineToken").value = cfg.line_channel_access_token || "";
+  document.getElementById("cfgLineTargetId").value = cfg.line_target_id || "";
+  document.getElementById("cfgLineMinProb").value = cfg.line_min_probability || 72;
+  document.getElementById("lineMinProbLabel").textContent = `${cfg.line_min_probability || 72}%`;
+  document.getElementById("cfgLineDir").value = cfg.line_direction_filter || "all";
+  document.getElementById("cfgWatchlist").value = cfg.watchlist_keywords || "";
+  document.getElementById("cfgDashboardUrl").value = cfg.dashboard_url || "http://127.0.0.1:8765/";
+  document.getElementById("cfgLineUseFlex").checked = cfg.line_use_flex !== false;
+  document.getElementById("lineTestResult").textContent = "";
+
+  const lineSecWrap = document.getElementById("cfgLineSectors");
+  const selectedLineSec = new Set(cfg.line_sectors || []);
+  lineSecWrap.innerHTML = state.trackedSectors
+    .map(
+      (sec) => `
+      <label class="check-chip">
+        <input type="checkbox" value="${escapeHtml(sec)}" ${selectedLineSec.has(sec) ? "checked" : ""} />
+        <span>${escapeHtml(sec)}</span>
+      </label>
+    `
+    )
+    .join("");
+
+  const provider = cfg.ai_provider || "local";
+  document.querySelectorAll('input[name="aiProvider"]').forEach((r) => {
+    r.checked = r.value === provider;
+  });
+  document.getElementById("cfgAiKey").value = cfg.ai_api_key || "";
+  document.getElementById("cfgAiModel").value = cfg.ai_model || "gemini-2.5-flash";
+  document.getElementById("cfgAiBaseUrl").value = cfg.ai_base_url || "https://api.openai.com/v1";
+  document.getElementById("cfgAiBatchLimit").value = cfg.ai_auto_analyze_limit || 12;
+  updateAiProviderUI(provider);
+
+  document.getElementById("cfgAutoRefresh").checked = cfg.auto_refresh_enabled !== false;
+  document.getElementById("cfgInterval").value = String(cfg.refresh_interval_minutes || 5);
+  document.getElementById("cfgMaxPerCountry").value = cfg.max_items_per_country || 6;
+  document.getElementById("cfgKeywords").value = cfg.custom_keywords || "";
+
+  const cWrap = document.getElementById("cfgCountriesGrid");
+  const selectedC = new Set(cfg.countries || []);
+  cWrap.innerHTML = Object.entries(state.countriesMeta)
+    .map(
+      ([code, meta]) => `
+      <label class="check-chip">
+        <input type="checkbox" value="${escapeHtml(code)}" ${selectedC.has(code) ? "checked" : ""} />
+        <span>${meta.flag} ${escapeHtml(meta.name)}</span>
+      </label>
+    `
+    )
+    .join("");
+}
+
+function updateAiProviderUI(provider) {
+  const box = document.getElementById("externalAiFields");
+  const baseUrlGroup = document.getElementById("openaiBaseUrlGroup");
+  const quickWrap = document.getElementById("quickModelBtns");
+  const modelInput = document.getElementById("cfgAiModel");
+
+  box.classList.toggle("hidden", provider === "local");
+  baseUrlGroup.classList.toggle("hidden", provider !== "openai");
+
+  if (provider === "gemini") {
+    const models = ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"];
+    quickWrap.innerHTML = models
+      .map((m) => `<button type="button" class="quick-model-btn" data-m="${m}">${m}</button>`)
+      .join("");
+    if (!modelInput.value || modelInput.value.startsWith("gpt-")) {
+      modelInput.value = "gemini-2.5-flash";
+    }
+  } else if (provider === "openai") {
+    const models = ["gpt-4o-mini", "gpt-4o", "deepseek-chat"];
+    quickWrap.innerHTML = models
+      .map((m) => `<button type="button" class="quick-model-btn" data-m="${m}">${m}</button>`)
+      .join("");
+    if (!modelInput.value || modelInput.value.startsWith("gemini-")) {
+      modelInput.value = "gpt-4o-mini";
+    }
+  }
+
+  quickWrap.querySelectorAll(".quick-model-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      modelInput.value = b.dataset.m;
+    });
+  });
+}
+
+function renderDetectedLineIds(ids) {
+  const box = document.getElementById("detectedLineIdsBox");
+  if (!ids || ids.length === 0) {
+    box.classList.add("hidden");
+    return;
+  }
+  box.classList.remove("hidden");
+  box.innerHTML =
+    `<span>偵測到 Webhook ID（點擊帶入）：</span>` +
+    ids
+      .map(
+        (x) =>
+          `<button type="button" class="quick-model-btn" data-lineid="${escapeHtml(x.id)}">${escapeHtml(x.type)}: ${escapeHtml(x.id.slice(0, 12))}...</button>`
+      )
+      .join("");
+  box.querySelectorAll("button").forEach((b) => {
+    b.addEventListener("click", () => {
+      document.getElementById("cfgLineTargetId").value = b.dataset.lineid;
+      showToast("已帶入 LINE ID！", "info");
+    });
+  });
+}
+
+async function loadLineLogs() {
+  if (state.staticMode) return;
+  try {
+    const data = await apiFetch("/api/line/logs");
+    const list = document.getElementById("lineLogsList");
+    const logs = data.logs || [];
+    if (logs.length === 0) {
+      list.innerHTML = `<div class="muted">尚無推播紀錄</div>`;
+      return;
+    }
+    list.innerHTML = logs
+      .map(
+        (row) => `
+        <div class="log-row">
+          <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+            <span class="${row.status === "success" ? "log-badge-ok" : "log-badge-err"}">
+              ${row.status === "success" ? "✓ 成功" : "✕ 失敗"}
+            </span>
+            <span>${escapeHtml(row.title || "")}</span>
+            ${row.status !== "success" ? `<div class="muted" style="font-size:0.72rem;">${escapeHtml(row.detail || "")}</div>` : ""}
+          </div>
+          <span class="muted mono" style="flex-shrink:0;">${formatRelativeTime(row.created_at)}</span>
+        </div>
+      `
+      )
+      .join("");
+  } catch (err) {
+    console.error("loadLineLogs error:", err);
+  }
+}
+
+async function saveAllSettings() {
+  const btn = document.getElementById("btnSaveSettings");
+  btn.disabled = true;
+  try {
+    const countries = Array.from(document.querySelectorAll("#cfgCountriesGrid input:checked")).map((i) => i.value);
+    const lineSectors = Array.from(document.querySelectorAll("#cfgLineSectors input:checked")).map((i) => i.value);
+    const aiProvider = document.querySelector('input[name="aiProvider"]:checked')?.value || "local";
+
+    const payload = {
+      line_enabled: document.getElementById("cfgLineEnabled").checked,
+      line_channel_access_token: document.getElementById("cfgLineToken").value.trim(),
+      line_target_id: document.getElementById("cfgLineTargetId").value.trim(),
+      line_min_probability: Number(document.getElementById("cfgLineMinProb").value),
+      line_direction_filter: document.getElementById("cfgLineDir").value,
+      line_sectors: lineSectors,
+      watchlist_keywords: document.getElementById("cfgWatchlist").value.trim(),
+      dashboard_url: document.getElementById("cfgDashboardUrl").value.trim() || "http://127.0.0.1:8765/",
+      line_use_flex: document.getElementById("cfgLineUseFlex").checked,
+
+      ai_provider: aiProvider,
+      ai_api_key: document.getElementById("cfgAiKey").value.trim(),
+      ai_model: document.getElementById("cfgAiModel").value.trim(),
+      ai_base_url: document.getElementById("cfgAiBaseUrl").value.trim(),
+      ai_auto_analyze_limit: Number(document.getElementById("cfgAiBatchLimit").value),
+
+      auto_refresh_enabled: document.getElementById("cfgAutoRefresh").checked,
+      refresh_interval_minutes: Number(document.getElementById("cfgInterval").value),
+      max_items_per_country: Number(document.getElementById("cfgMaxPerCountry").value),
+      countries: countries.length ? countries : ["US", "TW"],
+      custom_keywords: document.getElementById("cfgKeywords").value.trim(),
+    };
+
+    await apiFetch("/api/settings", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    showToast("設定已儲存並立即生效！", "success");
+    closeSettingsModal();
+    await Promise.all([loadStatus(), loadNews()]);
+  } catch (err) {
+    showToast(`儲存失敗：${err.message}`, "error");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function testLinePush() {
+  const btn = document.getElementById("btnTestLine");
+  const resEl = document.getElementById("lineTestResult");
+  btn.disabled = true;
+  resEl.textContent = "正在發送測試訊息...";
+  try {
+    const payload = {
+      line_channel_access_token: document.getElementById("cfgLineToken").value.trim(),
+      line_target_id: document.getElementById("cfgLineTargetId").value.trim(),
+      dashboard_url: document.getElementById("cfgDashboardUrl").value.trim() || "http://127.0.0.1:8765/",
+      line_use_flex: document.getElementById("cfgLineUseFlex").checked,
+    };
+    await apiFetch("/api/line/test", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    resEl.textContent = "✅ 測試訊息已發送，請檢查您的 LINE！";
+    resEl.style.color = "#10b981";
+    showToast("LINE 測試訊息發送成功！", "success");
+    loadLineLogs();
+  } catch (err) {
+    resEl.textContent = `❌ ${err.message}`;
+    resEl.style.color = "#f43f5e";
+    showToast(err.message, "error");
+    loadLineLogs();
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ---------------- 初始化與事件綁定 ----------------
+
+function bindGlobalEvents() {
+  document.getElementById("btnRefreshNow").addEventListener("click", triggerManualRefresh);
+  document.getElementById("btnSendBriefing").addEventListener("click", (e) => triggerDailyBriefing(e.currentTarget));
+  document.getElementById("btnModalBriefing").addEventListener("click", (e) => triggerDailyBriefing(e.currentTarget));
+  document.getElementById("btnOpenSettings").addEventListener("click", () => openSettingsModal("line"));
+  document.getElementById("lineStatusChip").addEventListener("click", () => openSettingsModal("line"));
+  document.getElementById("kpiLineCard").addEventListener("click", () => openSettingsModal("line"));
+  document.getElementById("aiStatusChip").addEventListener("click", () => openSettingsModal("ai"));
+
+  document.getElementById("btnCloseSettings").addEventListener("click", closeSettingsModal);
+  document.getElementById("btnCancelSettings").addEventListener("click", closeSettingsModal);
+  document.getElementById("btnSaveSettings").addEventListener("click", saveAllSettings);
+  document.getElementById("btnTestLine").addEventListener("click", testLinePush);
+  document.getElementById("btnReloadLogs").addEventListener("click", loadLineLogs);
+
+  document.getElementById("settingsModal").addEventListener("click", (e) => {
+    if (e.target.id === "settingsModal") closeSettingsModal();
+  });
+
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchSettingsTab(btn.dataset.tab));
+  });
+
+  document.getElementById("cfgLineMinProb").addEventListener("input", (e) => {
+    document.getElementById("lineMinProbLabel").textContent = `${e.target.value}%`;
+  });
+
+  document.querySelectorAll('input[name="aiProvider"]').forEach((r) => {
+    r.addEventListener("change", (e) => updateAiProviderUI(e.target.value));
+  });
+
+  document.getElementById("btnToggleLineToken").addEventListener("click", (e) => {
+    const inp = document.getElementById("cfgLineToken");
+    const show = inp.type === "password";
+    inp.type = show ? "text" : "password";
+    e.target.textContent = show ? "隱藏" : "顯示";
+  });
+
+  document.getElementById("btnToggleAiKey").addEventListener("click", (e) => {
+    const inp = document.getElementById("cfgAiKey");
+    const show = inp.type === "password";
+    inp.type = show ? "text" : "password";
+    e.target.textContent = show ? "隱藏" : "顯示";
+  });
+
+  document.getElementById("btnClearSector").addEventListener("click", () => {
+    state.sector = "ALL";
+    loadDashboard();
+    loadNews();
+  });
+
+  document.querySelectorAll("#sentimentPills .pill").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#sentimentPills .pill").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.sentiment = btn.dataset.sentiment;
+      state.minProb = Number(btn.dataset.minprob || 0);
+      state.vipOnly = btn.dataset.vip === "1";
+      loadNews();
+    });
+  });
+
+  document.getElementById("searchInput").addEventListener("input", (e) => {
+    clearTimeout(state.searchTimer);
+    state.searchTimer = setTimeout(() => {
+      state.query = e.target.value.trim();
+      loadNews();
+    }, 260);
+  });
+}
+
+async function initApp() {
+  bindGlobalEvents();
+
+  // 自動判斷目前為「本機動態伺服器」還是「GitHub Pages 靜態手機雲端站」
+  let isLocalBackend = false;
+  try {
+    const probe = await fetch("/api/status", { cache: "no-store" });
+    if (probe.ok) {
+      isLocalBackend = true;
+    }
+  } catch (_) {
+    isLocalBackend = false;
+  }
+
+  if (!isLocalBackend) {
+    try {
+      await tryLoadStaticData();
+      // 雲端頁每 3 分鐘自動重抓最新 data.json
+      setInterval(() => tryLoadStaticData().catch(() => {}), 180000);
+      return;
+    } catch (err) {
+      console.error("Static load failed:", err);
+    }
+  }
+
+  await Promise.all([loadStatus(), loadDashboard(), loadNews()]);
+  setInterval(updateCountdownTick, 1000);
+  setInterval(async () => {
+    const prevRefreshAt = state.status?.last_refresh_at;
+    const prevRefreshing = state.status?.is_refreshing;
+    await loadStatus();
+    if (
+      state.status?.last_refresh_at !== prevRefreshAt ||
+      (prevRefreshing && !state.status?.is_refreshing)
+    ) {
+      await Promise.all([loadDashboard(), loadNews()]);
+    }
+  }, 15000);
+}
+
+initApp();

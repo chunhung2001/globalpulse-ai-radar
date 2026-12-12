@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GlobalPulse AI｜全球即時新聞與產業漲跌機率雷達</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="bg-glow bg-glow-1"></div>
+  <div class="bg-glow bg-glow-2"></div>
+
+  <!-- 頂部即時指揮列 -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M3 12h18"></path>
+            <path d="M12 3a14 14 0 0 1 0 18"></path>
+            <path d="M12 3a14 14 0 0 0 0 18"></path>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">
+            GlobalPulse <span class="accent-gradient">AI</span>
+            <span class="live-pill" id="liveStatusPill">
+              <span class="live-dot"></span>
+              <span id="liveStatusText">即時監控中</span>
+            </span>
+          </div>
+          <div class="brand-sub">各國即時新聞抓取 × AI 產業漲跌機率預測 × LINE 即時警報</div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button class="status-chip" id="aiStatusChip" title="點擊設定 AI 引擎">
+          <span class="chip-icon">🤖</span>
+          <span id="aiStatusLabel">內建量化引擎</span>
+        </button>
+
+        <button class="status-chip" id="lineStatusChip" title="點擊設定 LINE 推播">
+          <span class="status-dot" id="lineDot"></span>
+          <span id="lineStatusLabel">LINE 未啟用</span>
+        </button>
+
+        <div class="countdown-chip" title="下次自動更新倒數">
+          <span class="muted">自動更新</span>
+          <span class="mono" id="countdownText">--:--</span>
+        </div>
+
+        <button class="btn btn-ghost local-only" id="btnSendBriefing" title="立即將十大產業多空總覽晨報發送至 LINE">
+          <span>☀️ 發送總覽晨報</span>
+        </button>
+
+        <button class="btn btn-primary local-only" id="btnRefreshNow">
+          <span class="btn-icon" id="refreshSpinner">⟳</span>
+          <span>立即抓新聞</span>
+        </button>
+
+        <button class="btn btn-secondary local-only" id="btnOpenSettings">
+          <span>⚙️ 設定 / LINE 串接</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- 錯誤/連線提示列 -->
+    <div class="alert-banner hidden" id="errorBanner"></div>
+
+    <!-- KPI 總覽 -->
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">已追蹤全球即時新聞</div>
+        <div class="kpi-value mono" id="kpiTotalNews">0</div>
+        <div class="kpi-meta" id="kpiLastUpdated">尚未同步</div>
+      </div>
+      <div class="kpi-card kpi-bull">
+        <div class="kpi-label">📈 看漲趨勢訊號</div>
+        <div class="kpi-value mono text-up" id="kpiBullNews">0</div>
+        <div class="kpi-meta" id="kpiBullRatio">占比 0%</div>
+      </div>
+      <div class="kpi-card kpi-bear">
+        <div class="kpi-label">📉 看跌風險訊號</div>
+        <div class="kpi-value mono text-down" id="kpiBearNews">0</div>
+        <div class="kpi-meta" id="kpiBearRatio">占比 0%</div>
+      </div>
+      <div class="kpi-card kpi-line clickable" id="kpiLineCard" title="點擊查看 LINE 設定與推播紀錄">
+        <div class="kpi-label">💬 已推播至 LINE</div>
+        <div class="kpi-value mono text-line" id="kpiLinePushed">0</div>
+        <div class="kpi-meta" id="kpiLineHint">點擊設定 LINE 自動推播 →</div>
+      </div>
+    </section>
+
+    <!-- AI 產業漲跌機率雷達 -->
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">🎯 AI 產業漲跌機率雷達</h2>
+          <p class="panel-desc">綜合各國最新即時新聞計算 10 大產業短線漲跌機率。點擊任一產業卡片即可篩選對應新聞。</p>
+        </div>
+        <button class="btn btn-ghost hidden" id="btnClearSector">✕ 清除產業篩選</button>
+      </div>
+      <div class="sector-grid" id="sectorGrid">
+        <!-- JS 動態渲染 -->
+      </div>
+    </section>
+
+    <!-- 各國即時新聞與 AI 分析流 -->
+    <section class="panel">
+      <div class="panel-header feed-header">
+        <div>
+          <h2 class="panel-title">
+            🌐 各國即時新聞與 AI 預測流
+            <span class="count-badge mono" id="feedCountBadge">0 則</span>
+          </h2>
+          <p class="panel-desc" id="activeFilterSummary">顯示全部國家與產業的最新即時新聞</p>
+        </div>
+
+        <div class="search-box">
+          <span class="search-icon">🔍</span>
+          <input type="text" id="searchInput" placeholder="搜尋新聞標題、公司、產業關鍵字..." />
+        </div>
+      </div>
+
+      <!-- 篩選控制列 -->
+      <div class="filter-bar">
+        <div class="pill-group" id="countryPills">
+          <!-- JS 動態渲染國家膠囊 -->
+        </div>
+        <div class="pill-group" id="sentimentPills">
+          <button class="pill active" data-sentiment="ALL" data-minprob="0" data-vip="0">全部方向</button>
+          <button class="pill pill-vip" data-sentiment="ALL" data-minprob="0" data-vip="1">⭐ VIP 自選股</button>
+          <button class="pill pill-up" data-sentiment="up" data-minprob="0" data-vip="0">📈 看漲</button>
+          <button class="pill pill-down" data-sentiment="down" data-minprob="0" data-vip="0">📉 看跌</button>
+          <button class="pill pill-hot" data-sentiment="ALL" data-minprob="75" data-vip="0">⚡ 高機率 ≥75%</button>
+        </div>
+      </div>
+
+      <!-- 新聞卡片清單 -->
+      <div class="news-grid" id="newsGrid">
+        <!-- JS 動態渲染 -->
+      </div>
+    </section>
+  </main>
+
+  <!-- 設定與 LINE 串接彈窗 -->
+  <div class="modal-backdrop hidden" id="settingsModal">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <h3>⚙️ 系統設定中心</h3>
+          <p class="muted">設定 LINE 推播、AI 深度分析模型與各國自動抓新聞排程</p>
+        </div>
+        <button class="icon-btn" id="btnCloseSettings" aria-label="關閉">✕</button>
+      </div>
+
+      <div class="modal-tabs">
+        <button class="tab-btn active" data-tab="line">💬 LINE 訊息串接</button>
+        <button class="tab-btn" data-tab="ai">🤖 AI 分析引擎</button>
+        <button class="tab-btn" data-tab="news">🌍 各國新聞與排程</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- 分頁 1: LINE Messaging API -->
+        <div class="tab-pane active" id="tab-line">
+          <div class="info-callout info-line">
+            <strong>💡 使用官方 LINE Messaging API：</strong>
+            因 LINE Notify 已停止服務，本系統改採免費額度內可推播的 <strong>LINE Messaging API</strong>，並支援高質感視覺化 Flex 警報卡片。
+          </div>
+
+          <div class="form-row switch-row">
+            <div>
+              <div class="form-label">啟用自動推播至我的 LINE</div>
+              <div class="form-help">每當抓到符合下方機率與產業門檻的新新聞時，立即自動發送 LINE 訊息</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="cfgLineEnabled" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="cfgLineToken">Channel Access Token（長期存取權杖）</label>
+            <div class="input-with-btn">
+              <input type="password" id="cfgLineToken" placeholder="貼上 LINE Developers 的 Channel Access Token..." autocomplete="off" />
+              <button type="button" class="btn btn-ghost btn-sm" id="btnToggleLineToken">顯示</button>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="cfgLineTargetId">接收目標 User ID 或 Group ID</label>
+            <input type="text" id="cfgLineTargetId" placeholder="例如：Uxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx（個人）或 Cxxxx...（群組）" />
+            <div class="form-help">個人 User ID 通常以 <code>U</code> 開頭；群組 Group ID 以 <code>C</code> 開頭。</div>
+            <div id="detectedLineIdsBox" class="detected-ids hidden"></div>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label" for="cfgLineMinProb">
+                最低觸發機率門檻：<span class="mono text-accent" id="lineMinProbLabel">72%</span>
+              </label>
+              <input type="range" id="cfgLineMinProb" min="50" max="95" step="1" value="72" />
+              <div class="form-help">只有 AI 判斷機率達此門檻以上的新聞才會自動推播</div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="cfgLineDir">推播方向篩選</label>
+              <select id="cfgLineDir">
+                <option value="all">漲跌皆推播（雙向警報）</option>
+                <option value="up">僅推播「看漲」機會</option>
+                <option value="down">僅推播「看跌」風險</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">指定監控產業（未勾選表示全部產業皆推播）</label>
+            <div class="checkbox-grid" id="cfgLineSectors"></div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="cfgWatchlist">⭐ VIP 自選股 / 優先關鍵字（逗號分隔）</label>
+            <input type="text" id="cfgWatchlist" placeholder="例如：台積電, 輝達, Nvidia, TSMC, 特斯拉, 長榮, 聯準會" />
+            <div class="form-help">只要各國新聞命中這些字詞，將無視機率門檻，立刻標記為「⭐ VIP 自選股警報」優先推播！</div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="cfgDashboardUrl">推播卡片附帶的戰情室網頁連結</label>
+            <input type="text" id="cfgDashboardUrl" placeholder="http://127.0.0.1:8765/" />
+            <div class="form-help">每則 LINE 推播卡片底部都會附上此連結按鈕，方便一鍵點開戰情室。</div>
+          </div>
+
+          <div class="form-row switch-row compact">
+            <div>
+              <div class="form-label">使用 LINE Flex Message 視覺卡片</div>
+              <div class="form-help">關閉時改以簡潔純文字訊息推播</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="cfgLineUseFlex" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="inline-actions">
+            <button type="button" class="btn btn-line" id="btnTestLine">🚀 發送測試訊息到我的 LINE</button>
+            <button type="button" class="btn btn-secondary" id="btnModalBriefing">☀️ 發送 AI 總覽晨報卡片</button>
+            <span class="form-help" id="lineTestResult"></span>
+          </div>
+
+          <!-- 申請步驟教學折疊 -->
+          <details class="guide-box">
+            <summary>📖 3 分鐘取得 LINE Channel Access Token 與 User ID 教學</summary>
+            <ol class="guide-steps">
+              <li>前往 <a href="https://developers.line.biz/console/" target="_blank" rel="noopener">LINE Developers Console</a> 登入您的 LINE 帳號並建立一個 Provider 與 <strong>Messaging API Channel</strong>。</li>
+              <li>在 Channel 的 <strong>Messaging API</strong> 分頁最下方，點選 <strong>Issue</strong> 產生 <strong>Channel access token (long-lived)</strong> 並貼入上方欄位。</li>
+              <li>掃描同一頁面的 QR Code 將您的機器人加為 LINE 好友。</li>
+              <li>在 <strong>Basic settings</strong> 分頁最下方即可直接複製您自己的 <strong>Your user ID</strong>（以 <code>U</code> 開頭）貼入上方欄位，按下「發送測試訊息」即完成串接！</li>
+              <li>（進階）若想推播到群組，可將 Webhook URL 設為 <code>https://您的網址/api/line/webhook</code>，把機器人邀入群組並發一句話，上方即會自動顯示群組 ID。</li>
+            </ol>
+          </details>
+
+          <!-- 推播紀錄 -->
+          <div class="logs-section">
+            <div class="logs-header">
+              <span class="form-label">📜 近期 LINE 推播紀錄</span>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnReloadLogs">重新整理</button>
+            </div>
+            <div class="logs-list" id="lineLogsList">
+              <div class="muted">尚無推播紀錄</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 分頁 2: AI 分析引擎 -->
+        <div class="tab-pane" id="tab-ai">
+          <div class="engine-cards" id="aiProviderCards">
+            <label class="engine-card">
+              <input type="radio" name="aiProvider" value="local" />
+              <div class="engine-card-body">
+                <div class="engine-title">⚡ 內建多語系量化引擎</div>
+                <div class="engine-desc">免 API Key、零費用、毫秒級分析中英日韓新聞並產出產業漲跌機率。</div>
+              </div>
+            </label>
+            <label class="engine-card">
+              <input type="radio" name="aiProvider" value="gemini" />
+              <div class="engine-card-body">
+                <div class="engine-title">✨ Google Gemini API（推薦）</div>
+                <div class="engine-desc">深度語意推理＋自動將美日韓歐新聞翻譯成流暢繁體中文並評估精準機率。</div>
+              </div>
+            </label>
+            <label class="engine-card">
+              <input type="radio" name="aiProvider" value="openai" />
+              <div class="engine-card-body">
+                <div class="engine-title">🧠 OpenAI / 相容 API</div>
+                <div class="engine-desc">支援 GPT-4o-mini、GPT-4o，或任何相容端點（Groq、DeepSeek、Ollama）。</div>
+              </div>
+            </label>
+          </div>
+
+          <div id="externalAiFields" class="external-ai-box">
+            <div class="form-group">
+              <label class="form-label" for="cfgAiKey">API Key</label>
+              <div class="input-with-btn">
+                <input type="password" id="cfgAiKey" placeholder="貼上您的 Gemini 或 OpenAI API Key..." autocomplete="off" />
+                <button type="button" class="btn btn-ghost btn-sm" id="btnToggleAiKey">顯示</button>
+              </div>
+              <div class="form-help">
+                ✨ 免費申請 Google Gemini API Key：<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:var(--accent);">前往 Google AI Studio 免費取得 →</a>（填入後即自動翻譯歐美日韓新聞為繁體中文並進行深度推理）
+              </div>
+            </div>
+
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label class="form-label" for="cfgAiModel">模型名稱</label>
+                <input type="text" id="cfgAiModel" placeholder="例如：gemini-2.5-flash" />
+                <div class="quick-models" id="quickModelBtns"></div>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="cfgAiBatchLimit">每次自動抓取 LLM 分析上限</label>
+                <input type="number" id="cfgAiBatchLimit" min="1" max="40" value="12" />
+                <div class="form-help">超出上限的新聞會自動以內建引擎補齊，避免耗盡 API 額度</div>
+              </div>
+            </div>
+
+            <div class="form-group hidden" id="openaiBaseUrlGroup">
+              <label class="form-label" for="cfgAiBaseUrl">OpenAI 相容 Base URL</label>
+              <input type="text" id="cfgAiBaseUrl" placeholder="https://api.openai.com/v1" />
+            </div>
+          </div>
+        </div>
+
+        <!-- 分頁 3: 各國新聞來源與排程 -->
+        <div class="tab-pane" id="tab-news">
+          <div class="form-row switch-row">
+            <div>
+              <div class="form-label">啟用自動即時抓取排程</div>
+              <div class="form-help">後端將在背景自動依指定週期抓取各國最新新聞並執行 AI 分析</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="cfgAutoRefresh" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label" for="cfgInterval">自動抓取間隔（分鐘）</label>
+              <select id="cfgInterval">
+                <option value="1">每 1 分鐘（高頻即時）</option>
+                <option value="3">每 3 分鐘</option>
+                <option value="5">每 5 分鐘（建議）</option>
+                <option value="10">每 10 分鐘</option>
+                <option value="15">每 15 分鐘</option>
+                <option value="30">每 30 分鐘</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="cfgMaxPerCountry">每個國家每次抓取筆數</label>
+              <input type="number" id="cfgMaxPerCountry" min="2" max="15" value="6" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">監控國家與地區</label>
+            <div class="checkbox-grid" id="cfgCountriesGrid"></div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="cfgKeywords">自訂額外追蹤關鍵字（選填）</label>
+            <input type="text" id="cfgKeywords" placeholder="例如：AI 晶片, 台積電, Federal Reserve, 油價" />
+            <div class="form-help">填入後，系統除了各國財經頭條外，也會同步針對該關鍵字抓取各國新聞。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn btn-ghost" id="btnCancelSettings">取消</button>
+        <button class="btn btn-primary" id="btnSaveSettings">💾 儲存所有設定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 通知容器 -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
