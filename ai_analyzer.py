@@ -77,9 +77,57 @@ SECTOR_KEYWORDS: Dict[str, List[str]] = {
     ],
     "原物料與貴金屬": [
         "gold", "silver", "copper", "steel", "aluminum", "lithium", "mining", "commodity",
-        "commodities", "iron ore", "rare earth", "wheat", "metal", "tariff", "tariffs",
+        "commodities", "iron ore", "rare earth", "metal", "tariff", "tariffs",
         "黃金", "金價", "白銀", "銅價", "鋼鐵", "原物料", "礦業", "稀土", "金屬", "關稅", "貿易戰",
         "金価格", "鉄鋼", "資源", "금값", "구리", "철강", "원자재", "관세",
+    ],
+    "網通與電信": [
+        "5g", "6g", "telecom", "optical", "fiber", "cisco", "verizon", "t-mobile", "at&t",
+        "cpo", "photonics", "router", "broadband", "spectrum", "network",
+        "網通", "電信", "光通訊", "矽光子", "中華電", "台灣大", "遠傳", "基地台", "寬頻", "交換器",
+        "通信", "光ファイバー", "통신", "네트워크",
+    ],
+    "工業自動化與機器人": [
+        "robot", "robotics", "humanoid", "automation", "factory", "industrial", "cnc",
+        "fanuc", "abb", "siemens", "caterpillar", "machinery", "manufacturing",
+        "機器人", "人形機器人", "自動化", "工具機", "機械", "工業", "智慧製造", "上銀", "所羅門", "機械手臂",
+        "ロボット", "自動化", "로봇", "자동화",
+    ],
+    "公用事業與電力": [
+        "utility", "utilities", "power grid", "blackout", "electricity", "water", "nuclear power",
+        "hydropower", "transformer", "substation", "power plant", "duke energy", "nextera",
+        "公用事業", "電價", "電費", "台電", "缺電", "停電", "電網", "發電", "核電", "水資源", "變壓器",
+        "電力会社", "電気代", "전력", "전기요금",
+    ],
+    "不動產與營建": [
+        "real estate", "housing", "mortgage", "reit", "reits", "homebuilder", "property",
+        "commercial real estate", "rent", "home sales", "construction",
+        "房地產", "房市", "房價", "房貸", "營建", "建商", "都更", "土地", "商辦", "打房", "囤房稅", "央行限貸",
+        "不動産", "住宅", "부동산", "주택", "건설",
+    ],
+    "食品飲料與農業": [
+        "food", "beverage", "agriculture", "grain", "wheat", "corn", "soybean", "coffee",
+        "cocoa", "coca-cola", "pepsi", "nestle", "grocery", "fertilizer", "livestock",
+        "食品", "飲料", "農業", "糧食", "小麥", "黃豆", "咖啡", "可可", "統一", "味全", "農產品", "雞蛋", "肉價",
+        "食品", "飲料", "農業", "식품", "음료", "농업",
+    ],
+    "觀光旅遊與餐飲": [
+        "tourism", "travel", "hotel", "resort", "cruise", "booking", "airbnb", "restaurant",
+        "mcdonald", "marriott", "hilton", "vacation", "passenger", "theme park",
+        "觀光", "旅遊", "飯店", "旅宿", "郵輪", "餐飲", "餐廳", "出國", "機票", "旅展", "雄獅", "王品", "晶華",
+        "観光", "旅行", "ホテル", "관광", "여행", "호텔",
+    ],
+    "媒體娛樂與遊戲": [
+        "netflix", "disney", "streaming", "gaming", "video game", "esports", "nintendo",
+        "sony", "playstation", "xbox", "box office", "movie", "music", "spotify", "media",
+        "串流", "遊戲", "電競", "手遊", "任天堂", "迪士尼", "電影", "票房", "娛樂", "文創", "鈊象", "音樂", "演唱會",
+        "ゲーム", "エンタメ", "任天堂", "게임", "엔터", "콘텐츠",
+    ],
+    "加密貨幣與區塊鏈": [
+        "bitcoin", "btc", "ethereum", "eth", "crypto", "cryptocurrency", "blockchain",
+        "coinbase", "stablecoin", "defi", "web3", "binance", "solana", "halving", "microstrategy",
+        "比特幣", "以太幣", "加密貨幣", "虛擬貨幣", "區塊鏈", "穩定幣", "幣圈", "挖礦", "板卡", "顯卡",
+        "ビットコイン", "仮想通貨", "비트코인", "가상자산", "암호화폐",
     ],
 }
 
@@ -333,7 +381,7 @@ def _build_llm_prompt(item: Dict[str, Any]) -> str:
 原文標題：{item.get('title', '')}
 原文摘要：{item.get('summary', '')}
 
-請優先從以下 10 個標準產業名稱中挑選 1 到 3 個最直接受影響的產業：
+請優先從以下 18 個標準產業名稱中挑選 1 到 3 個最直接受影響的產業：
 {sectors_str}
 
 請嚴格只回傳純 JSON 物件（不要任何 Markdown 標記或額外文字），格式如下：
