@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=3" />
 </head>
 <body>
   <div class="bg-glow bg-glow-1"></div>
@@ -107,6 +107,11 @@
         <button class="btn btn-ghost hidden" id="btnClearSector">✕ 清除產業篩選</button>
       </div>
       <div class="sector-grid" id="sectorGrid">
+        <!-- JS 動態渲染 -->
+      </div>
+
+      <!-- 點擊產業後展開的相關個股面板（美股 / 台股分類） -->
+      <div class="stock-drawer hidden" id="sectorStockDrawer">
         <!-- JS 動態渲染 -->
       </div>
     </section>
@@ -391,6 +396,6 @@
   <!-- Toast 通知容器 -->
   <div class="toast-container" id="toastContainer"></div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>

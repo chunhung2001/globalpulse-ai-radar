@@ -10,12 +10,198 @@ const state = {
   minProb: 0,
   vipOnly: false,
   sector: "ALL",
+  stockMarketTab: "ALL", // ALL | US | TW
+  latestRadar: [],
   query: "",
   countriesMeta: {},
   trackedSectors: [],
   settings: null,
   status: null,
   searchTimer: null,
+};
+
+// 10 大產業完整連動個股與 ETF 清單（依 美股 US / 台股 TW 分類）
+const SECTOR_STOCK_CATALOG = {
+  "半導體與晶片": {
+    US: [
+      { code: "NVDA", name: "輝達 NVIDIA", role: "AI GPU 與加速運算絕對龍頭", type: "個股", search: "Nvidia" },
+      { code: "TSM", name: "台積電 ADR", role: "全球先進製程晶圓代工霸主", type: "個股", search: "TSMC" },
+      { code: "AMD", name: "超微 AMD", role: "AI 加速器與資料中心 CPU", type: "個股", search: "AMD" },
+      { code: "AVGO", name: "博通 Broadcom", role: "客製化 AI 晶片 (ASIC) 與高速網通", type: "個股", search: "Broadcom" },
+      { code: "ASML", name: "艾司摩爾 ASML", role: "EUV 先進曝光機獨家設備商", type: "個股", search: "ASML" },
+      { code: "SOXX", name: "iShares 費半 ETF", role: "追蹤美國半導體產業核心成分股", type: "ETF", search: "semiconductor" },
+    ],
+    TW: [
+      { code: "2330", name: "台積電", role: "全球先進製程與 CoWoS 核心龍頭", type: "個股", search: "台積電" },
+      { code: "2454", name: "聯發科", role: "手機旗艦晶片與邊緣 AI 設計龍頭", type: "個股", search: "聯發科" },
+      { code: "3711", name: "日月光投控", role: "全球最大半導體封裝測試廠", type: "個股", search: "封測" },
+      { code: "3034", name: "聯詠", role: "顯示驅動 IC 與 SoC 設計領導廠", type: "個股", search: "晶片" },
+      { code: "2303", name: "聯電", role: "成熟與特殊製程晶圓代工大廠", type: "個股", search: "晶圓" },
+      { code: "00891", name: "中信關鍵半導體", role: "一籃子布局台灣半導體上中下游", type: "ETF", search: "半導體" },
+    ],
+  },
+  "AI與雲端運算": {
+    US: [
+      { code: "MSFT", name: "微軟 Microsoft", role: "Azure 雲端與企業 AI Copilot 龍頭", type: "個股", search: "Microsoft" },
+      { code: "GOOGL", name: "Alphabet (Google)", role: "Google Cloud、搜尋與 Gemini AI", type: "個股", search: "Google" },
+      { code: "AMZN", name: "亞馬遜 Amazon", role: "全球市占第一 AWS 雲端平台", type: "個股", search: "Amazon" },
+      { code: "META", name: "Meta Platforms", role: "AI 廣告精準投放與開源大模型", type: "個股", search: "Meta" },
+      { code: "PLTR", name: "Palantir", role: "政府與企業級 AI 決策軟體平台", type: "個股", search: "AI" },
+      { code: "QQQ", name: "Invesco 納斯達克 100", role: "涵蓋美國頂尖 AI 與雲端科技巨頭", type: "ETF", search: "cloud" },
+    ],
+    TW: [
+      { code: "2382", name: "廣達", role: "美系雲端巨頭 AI 伺服器主力代工", type: "個股", search: "廣達" },
+      { code: "3231", name: "緯創", role: "輝達 GPU 基板與 AI 伺服器供應商", type: "個股", search: "伺服器" },
+      { code: "6669", name: "緯穎", role: "純度最高的超大型資料中心伺服器廠", type: "個股", search: "資料中心" },
+      { code: "2356", name: "英業達", role: "伺服器與筆電代工大廠", type: "個股", search: "伺服器" },
+      { code: "2345", name: "智邦", role: "AI 資料中心高速 800G 交換器龍頭", type: "個股", search: "雲端" },
+      { code: "00757", name: "統一 FANG+", role: "精選美國十大頂尖 AI 科技巨頭", type: "ETF", search: "AI" },
+    ],
+  },
+  "能源與石油": {
+    US: [
+      { code: "XOM", name: "埃克森美孚", role: "美國最大綜合石油與天然氣巨頭", type: "個股", search: "oil" },
+      { code: "CVX", name: "雪佛龍 Chevron", role: "全球油氣開採與煉油能源龍頭", type: "個股", search: "oil" },
+      { code: "OXY", name: "西方石油", role: "美國頁岩油與碳捕捉技術代表股", type: "個股", search: "crude" },
+      { code: "SLB", name: "斯倫貝謝 SLB", role: "全球最大油田開採技術與設備商", type: "個股", search: "energy" },
+      { code: "CEG", name: "Constellation Energy", role: "美國最大核電與 AI 資料中心電力商", type: "個股", search: "nuclear" },
+      { code: "XLE", name: "美國能源精選 ETF", role: "直接追蹤標普 500 能源板塊走勢", type: "ETF", search: "oil" },
+    ],
+    TW: [
+      { code: "6505", name: "台塑化", role: "台灣民間最大煉油與石化原料廠", type: "個股", search: "油價" },
+      { code: "1519", name: "華城", role: "重電變壓器外銷美國電網龍頭", type: "個股", search: "電力" },
+      { code: "1513", name: "中興電", role: "GIS 電力開關、電網與氫能儲能", type: "個股", search: "電力" },
+      { code: "1503", name: "士電", role: "重電設備與綠能變壓器大廠", type: "個股", search: "能源" },
+      { code: "6806", name: "森崴能源", role: "離岸風電、太陽能與綠電交易", type: "個股", search: "能源" },
+      { code: "00715L", name: "期街口布蘭特正2", role: "追蹤國際布蘭特原油期貨報價", type: "ETF", search: "原油" },
+    ],
+  },
+  "金融與銀行": {
+    US: [
+      { code: "JPM", name: "摩根大通 JPMorgan", role: "美國資產規模最大全能商業銀行", type: "個股", search: "bank" },
+      { code: "GS", name: "高盛 Goldman Sachs", role: "全球頂尖投資銀行與資本市場巨頭", type: "個股", search: "bank" },
+      { code: "BAC", name: "美國銀行 BofA", role: "美國消費金融與利率敏感度代表", type: "個股", search: "Fed" },
+      { code: "BLK", name: "貝萊德 BlackRock", role: "全球最大資產管理與 ETF 發行商", type: "個股", search: "bond" },
+      { code: "V", name: "Visa", role: "全球最大信用卡與電子支付網路", type: "個股", search: "bank" },
+      { code: "XLF", name: "美國金融精選 ETF", role: "一籃子涵蓋美國銀行、券商與保險", type: "ETF", search: "rate" },
+    ],
+    TW: [
+      { code: "2881", name: "富邦金", role: "台灣金控獲利王與壽險投資指標", type: "個股", search: "金融" },
+      { code: "2882", name: "國泰金", role: "壽險、銀行與資產管理雙引擎", type: "個股", search: "金融" },
+      { code: "2891", name: "中信金", role: "消金、信用卡與海外放款龍頭", type: "個股", search: "銀行" },
+      { code: "2886", name: "兆豐金", role: "公股外匯銀行與美元利差受惠股", type: "個股", search: "利率" },
+      { code: "2884", name: "玉山金", role: "數位金融與財富管理成長代表", type: "個股", search: "銀行" },
+      { code: "0055", name: "元大 MSCI 金融", role: "涵蓋台灣主要金控與銀行權值股", type: "ETF", search: "金融" },
+    ],
+  },
+  "電動車與汽車": {
+    US: [
+      { code: "TSLA", name: "特斯拉 Tesla", role: "全球電動車、FSD 自駕與儲能龍頭", type: "個股", search: "Tesla" },
+      { code: "TM", name: "豐田汽車 Toyota", role: "全球銷量冠軍與油電混合車領導者", type: "個股", search: "Toyota" },
+      { code: "GM", name: "通用汽車 GM", role: "北美大型車廠與電動化轉型代表", type: "個股", search: "auto" },
+      { code: "RIVN", name: "Rivian", role: "美國純電皮卡與商用物流車品牌", type: "個股", search: "EV" },
+      { code: "UBER", name: "Uber", role: "全球叫車平台與 Robotaxi 生態夥伴", type: "個股", search: "auto" },
+      { code: "DRIV", name: "Global X 自駕電動車", role: "布局全球電動車、電池與自駕鏈", type: "ETF", search: "EV" },
+    ],
+    TW: [
+      { code: "2317", name: "鴻海", role: "MIH 電動車平台與整車代工布局", type: "個股", search: "電動車" },
+      { code: "2308", name: "台達電", role: "全球車用電源與充電樁關鍵大廠", type: "個股", search: "電動車" },
+      { code: "1536", name: "和大", role: "電動車減速齒輪箱供應鏈大廠", type: "個股", search: "汽車" },
+      { code: "2207", name: "和泰車", role: "台灣豐田/Lexus 汽車銷售龍頭", type: "個股", search: "汽車" },
+      { code: "3665", name: "貿聯-KY", role: "特斯拉與電動車高壓線束供應商", type: "個股", search: "電動車" },
+      { code: "00895", name: "富邦未來車", role: "聚焦全球電動車與智慧駕駛核心股", type: "ETF", search: "電動車" },
+    ],
+  },
+  "航運與物流": {
+    US: [
+      { code: "ZIM", name: "以星航運 ZIM", role: "高運價彈性的純貨櫃海運指標股", type: "個股", search: "shipping" },
+      { code: "FDX", name: "聯邦快遞 FedEx", role: "全球航空快遞與跨境供應鏈風向球", type: "個股", search: "logistics" },
+      { code: "UPS", name: "優比速 UPS", role: "北美與全球包裹物流配送巨頭", type: "個股", search: "freight" },
+      { code: "DAL", name: "達美航空 Delta", role: "美國獲利與國際航線代表航空公司", type: "個股", search: "airline" },
+      { code: "BA", name: "波音 Boeing", role: "全球兩大商用客機製造商之一", type: "個股", search: "Boeing" },
+      { code: "JETS", name: "US Global 航空 ETF", role: "追蹤全球主要航空與機場運輸股", type: "ETF", search: "airline" },
+    ],
+    TW: [
+      { code: "2603", name: "長榮", role: "台灣貨櫃海運龍頭、高毛利船隊", type: "個股", search: "長榮" },
+      { code: "2609", name: "陽明", role: "貨櫃海運三雄、歐美航線比重高", type: "個股", search: "航運" },
+      { code: "2615", name: "萬海", role: "亞洲近洋線與美洲線貨櫃航運", type: "個股", search: "貨櫃" },
+      { code: "2618", name: "長榮航", role: "跨境客運與 AI 伺服器航空貨運", type: "個股", search: "航空" },
+      { code: "2606", name: "裕民", role: "散裝航運龍頭、受惠 BDI 運價", type: "個股", search: "航運" },
+      { code: "2610", name: "華航", role: "台灣大型客貨運航空公司", type: "個股", search: "航空" },
+    ],
+  },
+  "生技與醫療": {
+    US: [
+      { code: "LLY", name: "禮來 Eli Lilly", role: "減肥藥 GLP-1 與阿茲海默新藥霸主", type: "個股", search: "pharma" },
+      { code: "NVO", name: "諾和諾德 Novo Nordisk", role: "全球糖尿病與減重針劑雙雄", type: "個股", search: "drug" },
+      { code: "UNH", name: "聯合健康集團", role: "美國最大醫療保險與健康管理龍頭", type: "個股", search: "healthcare" },
+      { code: "JNJ", name: "嬌生 Johnson & Johnson", role: "創新製藥與高階醫療器材巨頭", type: "個股", search: "medical" },
+      { code: "ISRG", name: "直覺外科 Intuitive", role: "達文西微創手術機器人領導者", type: "個股", search: "medical" },
+      { code: "XLV", name: "美國醫療保健 ETF", role: "涵蓋美國大型製藥、生技與醫保", type: "ETF", search: "biotech" },
+    ],
+    TW: [
+      { code: "6446", name: "藥華藥", role: "真性紅血球增多症新藥外銷歐美", type: "個股", search: "生技" },
+      { code: "6472", name: "保瑞", role: "台灣 CDMO 國際委託製藥龍頭", type: "個股", search: "製藥" },
+      { code: "1795", name: "美時", role: "高毛利特殊學名藥外銷美國市場", type: "個股", search: "新藥" },
+      { code: "4743", name: "合一", role: "糖尿病足潰瘍新藥研發指標廠", type: "個股", search: "生技" },
+      { code: "4147", name: "中裕", role: "抗愛滋病單株抗體新藥開發商", type: "個股", search: "醫療" },
+      { code: "00678", name: "群益 NBI 生技", role: "追蹤美國那斯達克生技指數", type: "ETF", search: "生技" },
+    ],
+  },
+  "消費與零售": {
+    US: [
+      { code: "AAPL", name: "蘋果 Apple", role: "iPhone 生態系與全球消費電子霸主", type: "個股", search: "Apple" },
+      { code: "WMT", name: "沃爾瑪 Walmart", role: "美國消費景氣與零售量販龍頭", type: "個股", search: "retail" },
+      { code: "COST", name: "好市多 Costco", role: "全球會員制倉儲量販成長指標", type: "個股", search: "consumer" },
+      { code: "NKE", name: "耐吉 Nike", role: "全球運動鞋與服飾品牌龍頭", type: "個股", search: "retail" },
+      { code: "SBUX", name: "星巴克 Starbucks", role: "全球連鎖咖啡餐飲消費風向球", type: "個股", search: "consumer" },
+      { code: "XLY", name: "美國非必需消費 ETF", role: "追蹤美國零售、電商與餐飲板塊", type: "ETF", search: "sales" },
+    ],
+    TW: [
+      { code: "2912", name: "統一超", role: "台灣 7-ELEVEN 內需通路龍頭", type: "個股", search: "零售" },
+      { code: "1216", name: "統一", role: "食品飲料與泛亞洲零售消費集團", type: "個股", search: "消費" },
+      { code: "9910", name: "豐泰", role: "Nike 運動鞋核心代工供應商", type: "個股", search: "消費" },
+      { code: "1476", name: "儒鴻", role: "全球高階機能布料與成衣代工龍頭", type: "個股", search: "零售" },
+      { code: "2727", name: "王品", role: "台灣多品牌連鎖餐飲內需代表", type: "個股", search: "餐飲" },
+      { code: "5904", name: "寶雅", role: "美妝日用品連鎖零售通路指標", type: "個股", search: "內需" },
+    ],
+  },
+  "軍工與航太": {
+    US: [
+      { code: "LMT", name: "洛克希德馬丁", role: "F-35 戰機、海馬士火箭與飛彈龍頭", type: "個股", search: "defense" },
+      { code: "RTX", name: "雷神技術 RTX", role: "愛國者防空飛彈與軍民用航太引擎", type: "個股", search: "defense" },
+      { code: "NOC", name: "諾斯洛普格魯曼", role: "B-21 隱形轟炸機與高階無人機", type: "個股", search: "military" },
+      { code: "GD", name: "通用動力", role: "核動力潛艦、裝甲車與灣流商務機", type: "個股", search: "defense" },
+      { code: "RKLB", name: "Rocket Lab", role: "商業火箭發射與低軌衛星太空股", type: "個股", search: "satellite" },
+      { code: "ITA", name: "iShares 美國航太國防", role: "一籃子涵蓋美國主要軍工與航太商", type: "ETF", search: "war" },
+    ],
+    TW: [
+      { code: "2634", name: "漢翔", role: "台灣高教機製造與航太引擎供應鏈", type: "個股", search: "軍工" },
+      { code: "8033", name: "雷虎", role: "軍用商規無人機與無人載具代表", type: "個股", search: "無人機" },
+      { code: "5222", name: "全訊", role: "軍用雷達與飛彈固態功率放大器", type: "個股", search: "國防" },
+      { code: "2208", name: "台船", role: "潛艦國造與海軍艦艇建造主力", type: "個股", search: "國防" },
+      { code: "3004", name: "豐達科", role: "航太引擎扣件與國際大廠供應商", type: "個股", search: "航太" },
+      { code: "00965", name: "元大航太防衛科技", role: "布局全球美歐亞太軍工防衛產業", type: "ETF", search: "軍工" },
+    ],
+  },
+  "原物料與貴金屬": {
+    US: [
+      { code: "GLD", name: "SPDR 黃金現貨 ETF", role: "直接追蹤國際黃金現貨避險價格", type: "ETF", search: "gold" },
+      { code: "NEM", name: "紐蒙特 Newmont", role: "全球最大黃金開採礦業龍頭", type: "個股", search: "gold" },
+      { code: "FCX", name: "自由港麥克莫蘭", role: "全球銅礦龍頭、受惠 AI 電力銅需求", type: "個股", search: "copper" },
+      { code: "NUE", name: "紐柯鋼鐵 Nucor", role: "美國最大電爐鋼與關稅受惠指標", type: "個股", search: "steel" },
+      { code: "ALB", name: "雅保 Albemarle", role: "全球電動車電池上游鋰礦龍頭", type: "個股", search: "lithium" },
+      { code: "XLB", name: "美國原物料精選 ETF", role: "涵蓋美國化工、礦業與金屬板塊", type: "ETF", search: "commodity" },
+    ],
+    TW: [
+      { code: "2002", name: "中鋼", role: "台灣鋼鐵產業龍頭與景氣指標", type: "個股", search: "鋼鐵" },
+      { code: "1605", name: "華新", role: "不鏽鋼、電力電纜與印尼鎳資源", type: "個股", search: "銅價" },
+      { code: "2027", name: "大成鋼", role: "美國最大不鏽鋼與鋁捲板通路商", type: "個股", search: "關稅" },
+      { code: "1101", name: "台泥", role: "水泥原物料與歐亞綠能儲能布局", type: "個股", search: "原物料" },
+      { code: "9955", name: "佳龍", role: "貴金屬回收精煉與金價連動概念", type: "個股", search: "黃金" },
+      { code: "00635U", name: "期元大 S&P 黃金", role: "追蹤國際黃金期貨報價走勢", type: "ETF", search: "金價" },
+    ],
+  },
 };
 
 // ---------------- 工具函式 ----------------
@@ -94,7 +280,7 @@ async function tryLoadStaticData() {
   const meta = state.staticData.meta || {};
   document.getElementById("liveStatusText").textContent = "☁️ 雲端 24H 自動同步";
   document.getElementById("aiStatusLabel").textContent =
-    meta.ai_provider === "gemini" ? `Gemini (${meta.ai_model || "2.5-flash"})` : "雲端量化引擎";
+    meta.ai_provider === "gemini" ? `Gemini (${meta.ai_model || "3.5-flash-lite"})` : "雲端量化引擎";
   document.getElementById("lineDot").classList.add("online");
   document.getElementById("lineStatusLabel").textContent = "24H 雲端 LINE 推播中";
   document.getElementById("countdownText").textContent = "每15分";
@@ -153,7 +339,7 @@ async function loadStatus() {
 
     const aiLabel = document.getElementById("aiStatusLabel");
     if (st.ai_provider === "gemini" && st.ai_api_key_configured) {
-      aiLabel.textContent = `Gemini (${st.ai_model || "2.5-flash"})`;
+      aiLabel.textContent = `Gemini (${st.ai_model || "3.5-flash-lite"})`;
     } else if (st.ai_provider === "openai" && st.ai_api_key_configured) {
       aiLabel.textContent = `OpenAI (${st.ai_model || "gpt-4o-mini"})`;
     } else {
@@ -258,6 +444,7 @@ function renderCountryPills() {
 }
 
 function renderSectorRadar(radar) {
+  state.latestRadar = radar || [];
   const grid = document.getElementById("sectorGrid");
   const clearBtn = document.getElementById("btnClearSector");
   clearBtn.classList.toggle("hidden", state.sector === "ALL");
@@ -269,8 +456,10 @@ function renderSectorRadar(radar) {
       const dirText = item.direction === "up" ? "📈 看漲" : item.direction === "down" ? "📉 看跌" : "⚖️ 震盪";
       const numColor = item.direction === "up" ? "text-up" : item.direction === "down" ? "text-down" : "";
       const probLabel = item.news_count > 0 ? `${item.dominant_probability}%` : "--";
-      const tk = item.tickers || {};
-      const miniTickers = [...(tk.US || []).slice(0, 2), ...(tk.TW || []).slice(0, 1)].join(" · ");
+      const cat = SECTOR_STOCK_CATALOG[item.sector];
+      const miniTickers = cat
+        ? [...cat.US.slice(0, 2).map((x) => x.code), ...cat.TW.slice(0, 1).map((x) => `${x.code} ${x.name}`)].join(" · ")
+        : "";
 
       return `
         <div class="sector-card ${isActive ? "active" : ""}" data-sector="${escapeHtml(item.sector)}">
@@ -290,7 +479,7 @@ function renderSectorRadar(radar) {
             <span class="text-up">多 ${item.up_count}</span>
             <span class="text-down">空 ${item.down_count}</span>
           </div>
-          ${miniTickers ? `<div class="sector-tickers-mini" title="${escapeHtml(miniTickers)}">📌 ${escapeHtml(miniTickers)}</div>` : ""}
+          ${miniTickers ? `<div class="sector-tickers-mini" title="點擊展開美股與台股相關個股">📌 ${escapeHtml(miniTickers)}</div>` : ""}
         </div>
       `;
     })
@@ -300,9 +489,140 @@ function renderSectorRadar(radar) {
     card.addEventListener("click", () => {
       const clicked = card.dataset.sector;
       state.sector = state.sector === clicked ? "ALL" : clicked;
+      if (state.sector !== "ALL") {
+        state.stockMarketTab = "ALL";
+      }
       renderSectorRadar(radar);
       loadNews();
     });
+  });
+
+  renderSectorStockDrawer(radar);
+}
+
+function renderSectorStockDrawer(radar) {
+  const drawer = document.getElementById("sectorStockDrawer");
+  if (!drawer) return;
+
+  if (state.sector === "ALL") {
+    drawer.classList.add("hidden");
+    drawer.innerHTML = "";
+    return;
+  }
+
+  const sectorInfo = (radar || state.latestRadar).find((x) => x.sector === state.sector) || {
+    sector: state.sector,
+    direction: "neutral",
+    dominant_probability: 50,
+    news_count: 0,
+  };
+  const catalog = SECTOR_STOCK_CATALOG[state.sector] || { US: [], TW: [] };
+  const dirClass = sectorInfo.direction === "up" ? "dir-up" : sectorInfo.direction === "down" ? "dir-down" : "dir-neutral";
+  const dirText =
+    sectorInfo.direction === "up"
+      ? `📈 看漲 ${sectorInfo.dominant_probability}%`
+      : sectorInfo.direction === "down"
+      ? `📉 看跌 ${sectorInfo.dominant_probability}%`
+      : "⚖️ 震盪觀望";
+
+  const showUS = state.stockMarketTab === "ALL" || state.stockMarketTab === "US";
+  const showTW = state.stockMarketTab === "ALL" || state.stockMarketTab === "TW";
+  const isSingle = state.stockMarketTab !== "ALL";
+
+  const renderCards = (list, market) =>
+    list
+      .map((st) => {
+        const quoteUrl =
+          market === "US"
+            ? `https://finance.yahoo.com/quote/${encodeURIComponent(st.code)}`
+            : `https://tw.stock.yahoo.com/quote/${encodeURIComponent(st.code)}.TW`;
+        const isEtf = st.type === "ETF";
+        return `
+          <div class="stock-card">
+            <div class="stock-card-top">
+              <span class="stock-code">${escapeHtml(st.code)}</span>
+              <span class="stock-type-tag ${isEtf ? "etf" : ""}">${escapeHtml(st.type)}</span>
+            </div>
+            <div class="stock-name">${escapeHtml(st.name)}</div>
+            <div class="stock-role">${escapeHtml(st.role)}</div>
+            <div class="stock-card-actions">
+              <button type="button" class="stock-mini-btn btn-stock-search" data-q="${escapeHtml(st.search || st.name)}">🔍 搜新聞</button>
+              <a class="stock-mini-btn" href="${quoteUrl}" target="_blank" rel="noopener">📈 報價 ↗</a>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+  drawer.classList.remove("hidden");
+  drawer.innerHTML = `
+    <div class="stock-drawer-header">
+      <div class="stock-drawer-title-wrap">
+        <div class="stock-drawer-title">📌 「${escapeHtml(state.sector)}」相關連動個股與 ETF</div>
+        <span class="dir-badge ${dirClass}">${dirText}</span>
+        <span class="muted" style="font-size:0.78rem;">點擊個股可快速篩選新聞或查看即時走勢</span>
+      </div>
+      <div class="stock-drawer-controls">
+        <button type="button" class="market-tab ${state.stockMarketTab === "ALL" ? "active" : ""}" data-mkt="ALL">🌐 全部 (${catalog.US.length + catalog.TW.length})</button>
+        <button type="button" class="market-tab ${state.stockMarketTab === "US" ? "active" : ""}" data-mkt="US">🇺🇸 美股 (${catalog.US.length})</button>
+        <button type="button" class="market-tab tab-tw ${state.stockMarketTab === "TW" ? "active" : ""}" data-mkt="TW">🇹🇼 台股 (${catalog.TW.length})</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnCloseStockDrawer">✕ 收合</button>
+      </div>
+    </div>
+
+    <div class="stock-columns ${isSingle ? "single-col" : ""}">
+      ${
+        showUS
+          ? `
+        <div class="market-column col-us">
+          <div class="market-col-head">
+            <div class="market-col-title">🇺🇸 美股代表個股與 ETF</div>
+            <span class="market-count mono">${catalog.US.length} 檔標的</span>
+          </div>
+          <div class="stock-list-grid">${renderCards(catalog.US, "US")}</div>
+        </div>
+      `
+          : ""
+      }
+      ${
+        showTW
+          ? `
+        <div class="market-column col-tw">
+          <div class="market-col-head">
+            <div class="market-col-title">🇹🇼 台股代表個股與 ETF</div>
+            <span class="market-count mono">${catalog.TW.length} 檔標的</span>
+          </div>
+          <div class="stock-list-grid">${renderCards(catalog.TW, "TW")}</div>
+        </div>
+      `
+          : ""
+      }
+    </div>
+  `;
+
+  drawer.querySelectorAll(".market-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.stockMarketTab = btn.dataset.mkt;
+      renderSectorStockDrawer(radar);
+    });
+  });
+
+  drawer.querySelectorAll(".btn-stock-search").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const kw = btn.dataset.q || "";
+      const input = document.getElementById("searchInput");
+      input.value = kw;
+      state.query = kw;
+      loadNews();
+      input.scrollIntoView({ behavior: "smooth", block: "center" });
+      showToast(`已帶入搜尋「${kw}」相關新聞`, "info");
+    });
+  });
+
+  document.getElementById("btnCloseStockDrawer")?.addEventListener("click", () => {
+    state.sector = "ALL";
+    renderSectorRadar(radar);
+    loadNews();
   });
 }
 
@@ -583,7 +903,7 @@ function populateSettingsForm(cfg) {
     r.checked = r.value === provider;
   });
   document.getElementById("cfgAiKey").value = cfg.ai_api_key || "";
-  document.getElementById("cfgAiModel").value = cfg.ai_model || "gemini-2.5-flash";
+  document.getElementById("cfgAiModel").value = cfg.ai_model || "gemini-3.5-flash-lite";
   document.getElementById("cfgAiBaseUrl").value = cfg.ai_base_url || "https://api.openai.com/v1";
   document.getElementById("cfgAiBatchLimit").value = cfg.ai_auto_analyze_limit || 12;
   updateAiProviderUI(provider);
@@ -617,12 +937,12 @@ function updateAiProviderUI(provider) {
   baseUrlGroup.classList.toggle("hidden", provider !== "openai");
 
   if (provider === "gemini") {
-    const models = ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"];
+    const models = ["gemini-3.5-flash-lite", "gemini-4-hydrogen"];
     quickWrap.innerHTML = models
       .map((m) => `<button type="button" class="quick-model-btn" data-m="${m}">${m}</button>`)
       .join("");
     if (!modelInput.value || modelInput.value.startsWith("gpt-")) {
-      modelInput.value = "gemini-2.5-flash";
+      modelInput.value = "gemini-3.5-flash-lite";
     }
   } else if (provider === "openai") {
     const models = ["gpt-4o-mini", "gpt-4o", "deepseek-chat"];
