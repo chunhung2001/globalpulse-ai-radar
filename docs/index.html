@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=4" />
+  <link rel="stylesheet" href="styles.css?v=5" />
 </head>
 <body>
   <div class="bg-glow bg-glow-1"></div>
@@ -116,12 +116,32 @@
           <p class="panel-desc" id="horizonDescText">結合「即時新聞 × ETF 量價動能 × RSI 過熱修正 × 均線與全球總經」。點擊任一產業展開 24 檔美股／台股供應鏈標的！</p>
         </div>
         <div class="radar-header-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnToggleSectorPicker">
+            🎛️ 選擇產業 (<span id="selectedSectorCount">18/18</span>)
+          </button>
           <div class="horizon-switcher" id="horizonSwitcher">
             <button type="button" class="hz-btn active" data-hz="short">⚡ 短期 (1-5天)</button>
             <button type="button" class="hz-btn" data-hz="medium">📊 中期 (2週-3月)</button>
             <button type="button" class="hz-btn" data-hz="long">🏛️ 長期 (半年+)</button>
           </div>
           <button class="btn btn-ghost hidden" id="btnClearSector">✕ 清除產業篩選</button>
+        </div>
+      </div>
+
+      <!-- 18 大產業自由選擇器抽屜 -->
+      <div class="sector-picker hidden" id="sectorPickerPanel">
+        <div class="sector-picker-top">
+          <div class="sector-picker-presets">
+            <span class="muted" style="font-size:0.78rem;">快速主題組合：</span>
+            <button type="button" class="preset-btn" data-preset="all">🌐 全部 18 產業</button>
+            <button type="button" class="preset-btn" data-preset="tech">🔥 科技成長組</button>
+            <button type="button" class="preset-btn" data-preset="defensive">🛡️ 防禦存股組</button>
+            <button type="button" class="preset-btn" data-preset="cyclical">⚔️ 景氣與地緣組</button>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnCloseSectorPicker">收合選擇器</button>
+        </div>
+        <div class="sector-picker-grid" id="sectorPickerGrid">
+          <!-- JS 動態渲染 18 個產業勾選膠囊 -->
         </div>
       </div>
       <div class="sector-grid" id="sectorGrid">
@@ -414,7 +434,7 @@
   <!-- Toast 通知容器 -->
   <div class="toast-container" id="toastContainer"></div>
 
-  <script src="stocks_catalog.js?v=4"></script>
-  <script src="app.js?v=4"></script>
+  <script src="stocks_catalog.js?v=5"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

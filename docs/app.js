@@ -13,6 +13,7 @@ const state = {
   horizon: "short", // short | medium | long
   stockMarketTab: "ALL", // ALL | US | TW
   stockTypeFilter: "ALL", // ALL | 個股 | ETF
+  visibleSectors: null, // null 代表全部 18 產業皆顯示，Set<string> 代表使用者自訂勾選
   latestRadar: [],
   query: "",
   countriesMeta: {},
@@ -21,6 +22,80 @@ const state = {
   status: null,
   searchTimer: null,
 };
+
+const SECTOR_PRESETS = {
+  tech: ["半導體與晶片", "AI與雲端運算", "網通與電信", "工業自動化與機器人", "電動車與汽車", "加密貨幣與區塊鏈"],
+  defensive: ["金融與銀行", "公用事業與電力", "不動產與營建", "食品飲料與農業", "生技與醫療"],
+  cyclical: ["能源與石油", "航運與物流", "軍工與航太", "原物料與貴金屬", "消費與零售", "觀光旅遊與餐飲", "媒體娛樂與遊戲"],
+};
+
+function loadVisibleSectorsPref(allSectors) {
+  try {
+    const raw = localStorage.getItem("gp_visible_sectors");
+    if (!raw) return new Set(allSectors);
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      const valid = parsed.filter((s) => allSectors.includes(s));
+      if (valid.length > 0) return new Set(valid);
+    }
+  } catch (_) {}
+  return new Set(allSectors);
+}
+
+function saveVisibleSectorsPref() {
+  try {
+    if (state.visibleSectors) {
+      localStorage.setItem("gp_visible_sectors", JSON.stringify(Array.from(state.visibleSectors)));
+    }
+  } catch (_) {}
+}
+
+function renderSectorPicker(allSectors) {
+  const grid = document.getElementById("sectorPickerGrid");
+  const countEl = document.getElementById("selectedSectorCount");
+  if (!grid || !allSectors.length) return;
+
+  if (!state.visibleSectors) {
+    state.visibleSectors = loadVisibleSectorsPref(allSectors);
+  }
+  if (countEl) {
+    countEl.textContent = `${state.visibleSectors.size}/${allSectors.length}`;
+  }
+
+  grid.innerHTML = allSectors
+    .map((sec) => {
+      const checked = state.visibleSectors.has(sec);
+      return `
+        <label class="sector-toggle-chip ${checked ? "checked" : ""}">
+          <input type="checkbox" value="${escapeHtml(sec)}" ${checked ? "checked" : ""} />
+          <span>${escapeHtml(sec)}</span>
+        </label>
+      `;
+    })
+    .join("");
+
+  grid.querySelectorAll("input[type='checkbox']").forEach((inp) => {
+    inp.addEventListener("change", () => {
+      const sec = inp.value;
+      if (inp.checked) {
+        state.visibleSectors.add(sec);
+      } else {
+        if (state.visibleSectors.size <= 1) {
+          inp.checked = true;
+          showToast("至少需保留 1 個產業顯示", "info");
+          return;
+        }
+        state.visibleSectors.delete(sec);
+        if (state.sector === sec) {
+          state.sector = "ALL";
+          loadNews();
+        }
+      }
+      saveVisibleSectorsPref();
+      renderSectorRadar(state.latestRadar);
+    });
+  });
+}
 
 function getStockCatalog(sectorName) {
   const catalog = window.SECTOR_STOCK_CATALOG || {};
@@ -318,21 +393,29 @@ function getHorizonView(item, hz) {
 
 function renderSectorRadar(radar) {
   state.latestRadar = radar || [];
+  const allSectors = state.latestRadar.map((x) => x.sector);
+  renderSectorPicker(allSectors);
+
   const grid = document.getElementById("sectorGrid");
   const clearBtn = document.getElementById("btnClearSector");
   clearBtn.classList.toggle("hidden", state.sector === "ALL");
 
   const hz = state.horizon;
   const hzDesc = {
-    short: "⚡ 短期視角（1-5天）：融合「即時新聞 40% × 5日量價/MA5 35% × RSI(14) 過熱修正 25%」。點擊產業展開 24 檔美台股標的！",
-    medium: "📊 中期視角（2週-3月）：融合「月季線多空排列 45% × 相對 S&P 500 強弱 RS 35% × 新聞趨勢 20%」。點擊產業展開 24 檔美台股標的！",
-    long: "🏛️ 長期視角（半年以上）：融合「200日年線牛熊分水嶺 55% × 全球四大總經風向球 45%」。點擊產業展開 24 檔美台股標的！",
+    short: "⚡ 短期視角（1-5天）：融合「即時新聞 40% × 5日量價/MA5 35% × RSI(14) 過熱修正 25%」。點擊任一產業展開 24 檔美台股標的！",
+    medium: "📊 中期視角（2週-3月）：融合「月季線多空排列 45% × 相對 S&P 500 強弱 RS 35% × 新聞趨勢 20%」。點擊任一產業展開 24 檔美台股標的！",
+    long: "🏛️ 長期視角（半年以上）：融合「200日年線牛熊分水嶺 55% × 全球四大總經風向球 45%」。點擊任一產業展開 24 檔美台股標的！",
   };
   const descEl = document.getElementById("horizonDescText");
   if (descEl) descEl.textContent = hzDesc[hz] || hzDesc.short;
 
+  // 僅顯示使用者在「選擇產業」中勾選的產業
+  const visibleList = state.visibleSectors
+    ? radar.filter((x) => state.visibleSectors.has(x.sector))
+    : radar;
+
   // 依目前所選週期機率排序（多頭與高訊號優先）
-  const sorted = [...radar].sort((a, b) => {
+  const sorted = [...visibleList].sort((a, b) => {
     const ha = getHorizonView(a, hz);
     const hb = getHorizonView(b, hz);
     const sa = Math.abs(ha.score || (ha.probability - 50));
@@ -1108,6 +1191,32 @@ function bindGlobalEvents() {
     state.sector = "ALL";
     loadDashboard();
     loadNews();
+  });
+
+  document.getElementById("btnToggleSectorPicker")?.addEventListener("click", () => {
+    document.getElementById("sectorPickerPanel")?.classList.toggle("hidden");
+  });
+  document.getElementById("btnCloseSectorPicker")?.addEventListener("click", () => {
+    document.getElementById("sectorPickerPanel")?.classList.add("hidden");
+  });
+
+  document.querySelectorAll("#sectorPickerPanel .preset-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const p = btn.dataset.preset;
+      const allSectors = state.latestRadar.map((x) => x.sector);
+      if (p === "all") {
+        state.visibleSectors = new Set(allSectors);
+      } else if (SECTOR_PRESETS[p]) {
+        state.visibleSectors = new Set(SECTOR_PRESETS[p].filter((s) => allSectors.includes(s)));
+      }
+      if (state.sector !== "ALL" && !state.visibleSectors.has(state.sector)) {
+        state.sector = "ALL";
+        loadNews();
+      }
+      saveVisibleSectorsPref();
+      renderSectorRadar(state.latestRadar);
+      showToast(`已套用「${btn.textContent.trim()}」`, "info");
+    });
   });
 
   document.querySelectorAll("#horizonSwitcher .hz-btn").forEach((btn) => {

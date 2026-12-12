@@ -1052,6 +1052,88 @@ body {
   .macro-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+/* 18 大產業自由選擇器面板 */
+.sector-picker {
+  margin-bottom: 16px;
+  padding: 15px 16px;
+  border-radius: var(--radius-md);
+  background: rgba(9, 15, 30, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  animation: drawerFadeIn 0.2s ease;
+}
+.sector-picker-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.sector-picker-presets {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.preset-btn {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-size: 0.76rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.preset-btn:hover {
+  border-color: var(--accent);
+  background: rgba(56, 189, 248, 0.16);
+}
+.sector-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+.sector-toggle-chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 0.79rem;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.15s;
+}
+.sector-toggle-chip:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+.sector-toggle-chip.checked {
+  background: rgba(56, 189, 248, 0.15);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #e0f2fe;
+}
+.sector-toggle-chip input {
+  accent-color: var(--accent);
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+}
+
+@media (max-width: 1200px) {
+  .sector-picker-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .sector-picker-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 /* 新聞卡片列表 */
 .news-grid {
   display: grid;
