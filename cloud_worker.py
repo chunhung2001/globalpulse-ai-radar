@@ -26,6 +26,7 @@ from line_notifier import (
     send_daily_briefing,
     should_auto_push,
 )
+from market_engine import enrich_sector_radar_with_horizons, get_market_snapshot
 from news_fetcher import fetch_global_news
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -220,7 +221,7 @@ def load_cloud_settings() -> Dict[str, Any]:
         ).strip(),
         "ai_provider": provider,
         "ai_api_key": ai_key,
-        "ai_model": (os.environ.get("AI_MODEL") or ("gemini-2.5-flash" if provider == "gemini" else "gpt-4o-mini")).strip(),
+        "ai_model": (os.environ.get("AI_MODEL") or ("gemini-3.5-flash-lite" if provider == "gemini" else "gpt-4o-mini")).strip(),
         "ai_base_url": (os.environ.get("AI_BASE_URL") or "https://api.openai.com/v1").strip(),
         "ai_auto_analyze_limit": _env_int("AI_BATCH_LIMIT", 10, 1, 30),
         "line_enabled": True,
@@ -317,6 +318,10 @@ def main() -> int:
     )[:80]
 
     summary = compute_dashboard_from_items(all_news_sorted, pushed_total=len(state["pushed_ids"]))
+    mkt = enrich_sector_radar_with_horizons(summary["sector_radar"], snapshot=get_market_snapshot(force=True))
+    summary["sector_radar"] = mkt["sector_radar"]
+    summary["macro"] = mkt["macro"]
+    print(f"[INFO] 真實行情與總經三維模型整合完成（可用：{mkt['macro']['available']}）")
 
     # 無論哪種模式，都同步更新手機版靜態戰情室資料 docs/data.json
     export_static_dashboard(all_news_sorted, summary, settings)

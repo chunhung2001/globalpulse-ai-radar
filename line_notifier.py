@@ -357,14 +357,36 @@ def _build_briefing_flex(
     date_str = now_tw.strftime("%Y/%m/%d %H:%M")
 
     radar = summary.get("sector_radar") or []
+    macro_cards = (summary.get("macro") or {}).get("cards") or []
+
+    def _eff_score(sec_item: Dict[str, Any]) -> Tuple[str, int]:
+        h = sec_item.get("horizons")
+        if h and h.get("medium") and h.get("short"):
+            # 晨報優先依短中期綜合判斷，避免單日新聞雜訊
+            s_sc = float(h["short"].get("score", 0))
+            m_sc = float(h["medium"].get("score", 0))
+            l_sc = float(h["long"].get("score", 0))
+            avg = s_sc * 0.35 + m_sc * 0.40 + l_sc * 0.25
+            if avg >= 8:
+                return "up", min(95, max(54, int(round(52 + abs(avg) * 0.43))))
+            if avg <= -8:
+                return "down", min(95, max(54, int(round(52 + abs(avg) * 0.43))))
+            return "neutral", 50
+        return sec_item.get("direction", "neutral"), int(sec_item.get("dominant_probability") or 50)
+
+    scored_radar = []
+    for s in radar:
+        d, p = _eff_score(s)
+        scored_radar.append({**s, "_b_dir": d, "_b_prob": p})
+
     bull_top = sorted(
-        [s for s in radar if s.get("direction") == "up" and s.get("news_count", 0) > 0],
-        key=lambda x: (x["dominant_probability"], x["news_count"]),
+        [s for s in scored_radar if s["_b_dir"] == "up"],
+        key=lambda x: (x["_b_prob"], x.get("news_count", 0)),
         reverse=True,
     )[:3]
     bear_top = sorted(
-        [s for s in radar if s.get("direction") == "down" and s.get("news_count", 0) > 0],
-        key=lambda x: (x["dominant_probability"], x["news_count"]),
+        [s for s in scored_radar if s["_b_dir"] == "down"],
+        key=lambda x: (x["_b_prob"], x.get("news_count", 0)),
         reverse=True,
     )[:3]
 
@@ -377,16 +399,28 @@ def _build_briefing_flex(
         prefix = "看漲" if is_up else "看跌"
         for s in sec_list:
             tickers_str = _format_tickers_line(s)
+            h = s.get("horizons") or {}
+            hz_line = ""
+            if h.get("short") and h.get("medium") and h.get("long"):
+                def _ic(x: Dict[str, Any]) -> str:
+                    return "▲" if x.get("direction") == "up" else ("▼" if x.get("direction") == "down" else "▬")
+                hz_line = (
+                    f"短{_ic(h['short'])}{h['short']['probability']}% · "
+                    f"中{_ic(h['medium'])}{h['medium']['probability']}% · "
+                    f"長{_ic(h['long'])}{h['long']['probability']}%"
+                )
             inner = [
                 {
                     "type": "box",
                     "layout": "horizontal",
                     "contents": [
                         {"type": "text", "text": s["sector"], "weight": "bold", "size": "xs", "color": "#0F172A", "flex": 3},
-                        {"type": "text", "text": f"{prefix} {s['dominant_probability']}%", "weight": "bold", "size": "xs", "color": color, "align": "end", "flex": 2},
+                        {"type": "text", "text": f"{prefix} {s['_b_prob']}%", "weight": "bold", "size": "xs", "color": color, "align": "end", "flex": 2},
                     ],
                 }
             ]
+            if hz_line:
+                inner.append({"type": "text", "text": f"{s.get('resonance', '')}｜{hz_line}", "size": "xxs", "color": "#334155", "wrap": True, "margin": "xs"})
             if tickers_str:
                 inner.append({"type": "text", "text": tickers_str, "size": "xxs", "color": "#475569", "wrap": True, "margin": "xs"})
             rows.append(
@@ -401,6 +435,12 @@ def _build_briefing_flex(
                 }
             )
         return rows
+
+    macro_summary_parts = []
+    for mc in macro_cards:
+        if mc.get("price") is not None and mc.get("key") in ("VIX", "TNX", "DXY", "OIL"):
+            macro_summary_parts.append(f"{mc['key']} {mc['price']}{mc.get('unit','')}")
+    macro_line = " ｜ ".join(macro_summary_parts)
 
     headline_rows: List[Dict[str, Any]] = []
     for n in top_news[:3]:
@@ -426,6 +466,21 @@ def _build_briefing_flex(
             "color": "#64748B",
             "wrap": True,
         },
+        *(
+            [
+                {
+                    "type": "text",
+                    "text": f"🌍 總經風向：{macro_line}",
+                    "size": "xxs",
+                    "weight": "bold",
+                    "color": "#0369A1",
+                    "wrap": True,
+                    "margin": "xs",
+                }
+            ]
+            if macro_line
+            else []
+        ),
         {"type": "separator", "margin": "md"},
         {"type": "text", "text": "📈 強勢看漲 Top 3 產業", "weight": "bold", "size": "sm", "color": "#065F46", "margin": "md"},
         *_sector_block(bull_top, True),

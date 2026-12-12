@@ -414,7 +414,7 @@ def _normalize_llm_result(data: Dict[str, Any], item: Dict[str, Any], engine_nam
 
 
 def _analyze_with_gemini(item: Dict[str, Any], api_key: str, model: str) -> Dict[str, Any]:
-    model_id = (model or "gemini-2.5-flash").strip()
+    model_id = (model or "gemini-3.5-flash-lite").strip()
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent?key={api_key}"
     payload = {
         "contents": [{"parts": [{"text": _build_llm_prompt(item)}]}],
@@ -464,7 +464,7 @@ def analyze_news_item(item: Dict[str, Any], settings: Dict[str, Any], force_llm:
 
     if provider == "gemini" and api_key:
         try:
-            return _analyze_with_gemini(item, api_key, model or "gemini-2.5-flash")
+            return _analyze_with_gemini(item, api_key, model or "gemini-3.5-flash-lite")
         except Exception as exc:
             if force_llm:
                 raise RuntimeError(f"Gemini API 呼叫失敗：{exc}") from exc

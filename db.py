@@ -93,7 +93,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "custom_keywords": "",
     "ai_provider": "local",  # local | gemini | openai
     "ai_api_key": "",
-    "ai_model": "gemini-2.5-flash",
+    "ai_model": "gemini-3.5-flash-lite",
     "ai_base_url": "https://api.openai.com/v1",
     "ai_auto_analyze_limit": 12,
     "line_enabled": False,
