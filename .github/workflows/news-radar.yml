@@ -41,6 +41,7 @@ jobs:
           LINE_SECTORS: ${{ vars.LINE_SECTORS || '' }}
           MAX_PUSH_PER_RUN: ${{ vars.MAX_PUSH_PER_RUN || '2' }}
           CUSTOM_KEYWORDS: ${{ vars.CUSTOM_KEYWORDS || '' }}
+          DASHBOARD_URL: ${{ vars.DASHBOARD_URL || 'http://127.0.0.1:8765/' }}
         run: python cloud_worker.py
 
       - name: Save pushed news state
