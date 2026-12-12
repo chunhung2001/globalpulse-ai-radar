@@ -56,7 +56,7 @@ def should_auto_push(item: Dict[str, Any], settings: Dict[str, Any]) -> Tuple[bo
     return bool(matched), matched
 
 
-def _build_plain_text_message(item: Dict[str, Any]) -> Dict[str, Any]:
+def _build_plain_text_message(item: Dict[str, Any], dashboard_url: str = "http://127.0.0.1:8765/") -> Dict[str, Any]:
     country = SUPPORTED_COUNTRIES.get(item.get("country", ""), {"name": "國際", "flag": "🌐"})
     title = item.get("title_zh") or item.get("title") or "無標題"
     lines = [
@@ -76,10 +76,13 @@ def _build_plain_text_message(item: Dict[str, Any]) -> Dict[str, Any]:
         lines.extend(["", f"💡 AI 解讀：{item['ai_summary_zh']}"])
     if item.get("url"):
         lines.extend(["", f"🔗 原文連結：{item['url']}"])
+    dash = (dashboard_url or "").strip()
+    if dash.startswith("http://") or dash.startswith("https://"):
+        lines.append(f"📊 開啟戰情室：{dash}")
     return {"type": "text", "text": "\n".join(lines)[:4900]}
 
 
-def _build_flex_message(item: Dict[str, Any]) -> Dict[str, Any]:
+def _build_flex_message(item: Dict[str, Any], dashboard_url: str = "http://127.0.0.1:8765/") -> Dict[str, Any]:
     country = SUPPORTED_COUNTRIES.get(item.get("country", ""), {"name": "國際", "flag": "🌐"})
     title = (item.get("title_zh") or item.get("title") or "即時新聞")[:140]
     sentiment = item.get("overall_sentiment", "neutral")
@@ -223,25 +226,45 @@ def _build_flex_message(item: Dict[str, Any]) -> Dict[str, Any]:
         },
     }
 
+    footer_buttons: List[Dict[str, Any]] = []
     url = (item.get("url") or "").strip()
     if url.startswith("http://") or url.startswith("https://"):
+        footer_buttons.append(
+            {
+                "type": "button",
+                "style": "primary",
+                "color": "#0F172A",
+                "height": "sm",
+                "action": {
+                    "type": "uri",
+                    "label": "閱讀新聞原文",
+                    "uri": url,
+                },
+            }
+        )
+
+    dash = (dashboard_url or "").strip()
+    if dash.startswith("http://") or dash.startswith("https://"):
+        footer_buttons.append(
+            {
+                "type": "button",
+                "style": "secondary",
+                "height": "sm",
+                "action": {
+                    "type": "uri",
+                    "label": "開啟 GlobalPulse AI 戰情室",
+                    "uri": dash,
+                },
+            }
+        )
+
+    if footer_buttons:
         bubble["footer"] = {
             "type": "box",
             "layout": "vertical",
+            "spacing": "sm",
             "paddingAll": "12px",
-            "contents": [
-                {
-                    "type": "button",
-                    "style": "primary",
-                    "color": "#0F172A",
-                    "height": "sm",
-                    "action": {
-                        "type": "uri",
-                        "label": "閱讀新聞原文",
-                        "uri": url,
-                    },
-                }
-            ],
+            "contents": footer_buttons,
         }
 
     alt_text = f"[{sentiment_badge}] {title}"[:390]
@@ -274,12 +297,13 @@ def push_news_to_line(item: Dict[str, Any], settings: Dict[str, Any]) -> Tuple[b
         return False, "請先在設定中填寫 LINE Channel Access Token 與接收目標 User ID / Group ID"
 
     use_flex = bool(settings.get("line_use_flex", True))
-    msg = _build_flex_message(item) if use_flex else _build_plain_text_message(item)
+    dash_url = (settings.get("dashboard_url") or "http://127.0.0.1:8765/").strip()
+    msg = _build_flex_message(item, dash_url) if use_flex else _build_plain_text_message(item, dash_url)
     ok, detail = _call_line_push(token, target_id, [msg])
 
     # 若 Flex Message 因欄位長度或特殊字元被拒，自動降級為純文字重試
     if not ok and use_flex and "HTTP 400" in detail:
-        ok, detail = _call_line_push(token, target_id, [_build_plain_text_message(item)])
+        ok, detail = _call_line_push(token, target_id, [_build_plain_text_message(item, dash_url)])
 
     title = item.get("title_zh") or item.get("title") or ""
     if ok:
@@ -322,7 +346,8 @@ def send_test_message(settings: Dict[str, Any]) -> Tuple[bool, str]:
         ],
         "url": "",
     }
-    msg = _build_flex_message(test_item) if settings.get("line_use_flex", True) else _build_plain_text_message(test_item)
+    dash_url = (settings.get("dashboard_url") or "http://127.0.0.1:8765/").strip()
+    msg = _build_flex_message(test_item, dash_url) if settings.get("line_use_flex", True) else _build_plain_text_message(test_item, dash_url)
     ok, detail = _call_line_push(token, target_id, [msg])
     add_line_log(None, "LINE 連線測試訊息", "success" if ok else "failed", detail)
     return ok, detail

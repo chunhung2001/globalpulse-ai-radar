@@ -59,6 +59,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "line_direction_filter": "all",  # all | up | down
     "line_sectors": [],  # 空陣列表示全部產業
     "line_use_flex": True,
+    "dashboard_url": "http://127.0.0.1:8765/",
 }
 
 

@@ -94,6 +94,7 @@ def load_cloud_settings() -> Dict[str, Any]:
         "line_direction_filter": (os.environ.get("LINE_DIRECTION_FILTER") or "all").strip().lower(),
         "line_sectors": _env_list("LINE_SECTORS", []),
         "line_use_flex": _env_bool("LINE_USE_FLEX", True),
+        "dashboard_url": (os.environ.get("DASHBOARD_URL") or "http://127.0.0.1:8765/").strip(),
         "max_push_per_run": _env_int("MAX_PUSH_PER_RUN", 2, 1, 10),
         "dry_run": _env_bool("DRY_RUN", False),
     }
@@ -173,10 +174,11 @@ def main() -> int:
         if dry_run:
             continue
 
-        msg = _build_flex_message(item) if settings["line_use_flex"] else _build_plain_text_message(item)
+        dash_url = settings["dashboard_url"]
+        msg = _build_flex_message(item, dash_url) if settings["line_use_flex"] else _build_plain_text_message(item, dash_url)
         ok, detail = _call_line_push(token, target_id, [msg])
         if not ok and settings["line_use_flex"] and "HTTP 400" in detail:
-            ok, detail = _call_line_push(token, target_id, [_build_plain_text_message(item)])
+            ok, detail = _call_line_push(token, target_id, [_build_plain_text_message(item, dash_url)])
 
         if ok:
             pushed_ok += 1
