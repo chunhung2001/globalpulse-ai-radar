@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=3" />
+  <link rel="stylesheet" href="styles.css?v=4" />
 </head>
 <body>
   <div class="bg-glow bg-glow-1"></div>
@@ -97,14 +97,32 @@
       </div>
     </section>
 
-    <!-- AI 產業漲跌機率雷達 -->
+    <!-- 全球總經風向球即時儀表列 -->
+    <section class="macro-bar" id="macroBar">
+      <div class="macro-bar-head">
+        <span class="macro-bar-title">🌍 全球總經風向球（驅動中長期多空）</span>
+        <span class="muted mono" id="macroUpdatedText" style="font-size:0.75rem;">行情同步中...</span>
+      </div>
+      <div class="macro-grid" id="macroGrid">
+        <!-- JS 動態渲染 -->
+      </div>
+    </section>
+
+    <!-- AI 產業短中長期三維共振雷達 -->
     <section class="panel">
       <div class="panel-header">
         <div>
-          <h2 class="panel-title">🎯 AI 產業漲跌機率雷達</h2>
-          <p class="panel-desc">綜合各國最新即時新聞計算 10 大產業短線漲跌機率。點擊任一產業卡片即可篩選對應新聞。</p>
+          <h2 class="panel-title">🎯 AI 產業短・中・長期三維共振雷達</h2>
+          <p class="panel-desc" id="horizonDescText">結合「即時新聞 × ETF 量價動能 × RSI 過熱修正 × 均線與全球總經」。點擊任一產業展開 24 檔美股／台股供應鏈標的！</p>
         </div>
-        <button class="btn btn-ghost hidden" id="btnClearSector">✕ 清除產業篩選</button>
+        <div class="radar-header-actions">
+          <div class="horizon-switcher" id="horizonSwitcher">
+            <button type="button" class="hz-btn active" data-hz="short">⚡ 短期 (1-5天)</button>
+            <button type="button" class="hz-btn" data-hz="medium">📊 中期 (2週-3月)</button>
+            <button type="button" class="hz-btn" data-hz="long">🏛️ 長期 (半年+)</button>
+          </div>
+          <button class="btn btn-ghost hidden" id="btnClearSector">✕ 清除產業篩選</button>
+        </div>
       </div>
       <div class="sector-grid" id="sectorGrid">
         <!-- JS 動態渲染 -->
@@ -396,6 +414,7 @@
   <!-- Toast 通知容器 -->
   <div class="toast-container" id="toastContainer"></div>
 
-  <script src="app.js?v=3"></script>
+  <script src="stocks_catalog.js?v=4"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
